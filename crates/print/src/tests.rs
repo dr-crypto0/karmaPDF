@@ -228,6 +228,47 @@ fn multiple_pages_per_sheet() {
     assert!(r[0].placed[0].matrix.0[0] > 0.0);
     assert_eq!(r[0].placed[1].matrix.0[0], 0.0, "rotated");
 }
+#[test]
+fn an_n_up_grid_takes_its_margins_gutters_alignment_and_trim_marks() {
+    // Pages exactly the size of a cell, so the grid's geometry is the only thing moving them.
+    let sizes = [(271.5, 387.0); 4];
+    let mut s = settings(vec![0, 1, 2, 3], Layout::multiple(4));
+    s.paper = (595.0, 842.0);
+    s.sheet = SheetStyle {
+        margins: Margins { top: 40.0, left: 30.0, bottom: 20.0, right: 10.0 },
+        gutter: (12.0, 8.0),
+        align: CellAlign::TopLeft,
+        crop_marks: true,
+    };
+    let sheet = layout(&sizes, &s).unwrap().remove(0);
+    let first = sheet.placed[0].matrix.bbox(sheet.placed[0].clip);
+    // 595 − 30 − 10 = 555 across, 842 − 40 − 20 = 782 down, and the first cell's top-left corner.
+    assert!(close(first[0], 30.0) && close(first[3], 802.0), "{first:?}");
+    assert!(close(first[2] - first[0], 271.5) && close(first[3] - first[1], 387.0), "{first:?}");
+    let second = sheet.placed[1].matrix.bbox(sheet.placed[1].clip);
+    assert!(close(second[0] - first[2], 12.0), "the column gutter: {second:?}");
+    let below = sheet.placed[2].matrix.bbox(sheet.placed[2].clip);
+    assert!(close(first[1] - below[3], 8.0), "the row gutter: {below:?}");
+    // Two trim lines at each corner of each page, just outside its edge.
+    assert_eq!(sheet.lines.len(), 32);
+    assert!(
+        sheet.lines.iter().any(|l| close(l[1], first[1] - 4.0) && close(l[0], first[0] - 16.0) && close(l[2], first[0] - 4.0)),
+        "a mark below the bottom-left corner: {:?}",
+        sheet.lines
+    );
+    assert!(sheet.lines.iter().all(|l| l[1] < first[1] || l[0] < first[0] || l[2] > first[2] || l[3] > first[3]), "no mark inside a page");
+}
+
+#[test]
+fn an_n_up_grid_refuses_negative_margins_and_gutters() {
+    let sizes = [(200.0, 300.0)];
+    let mut s = settings(vec![0], Layout::multiple(2));
+    s.sheet.margins = Margins { top: -1.0, left: 0.0, bottom: 0.0, right: 0.0 };
+    assert!(layout(&sizes, &s).is_err(), "a negative margin");
+    s.sheet = SheetStyle::default();
+    s.sheet.gutter = (0.0, -1.0);
+    assert!(layout(&sizes, &s).is_err(), "a negative gutter");
+}
 
 #[test]
 fn custom_pages_per_sheet_never_overfill_the_grid() {

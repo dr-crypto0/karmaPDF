@@ -454,7 +454,42 @@ impl Automation {
         if marks.is_some() && area.is_some() {
             return Err(bad("area prints part of a page, without printer marks: leave out one or the other"));
         }
-        let settings = print::Settings { pages, paper, orientation, layout, content, raster, crops: Vec::new(), area };
+        // The n-up sheet's margins, gutters, alignment and trim marks (Quite Imposing's margins
+        // and spacing, alignment and crop marks), in points.
+        let sheet = {
+            let mut style = print::SheetStyle::default();
+            if let Some(one) = a.opt_num("margin")? {
+                if !(one.is_finite() && one >= 0.0) {
+                    return Err(bad("margin must be zero or more"));
+                }
+                style.margins = print::Margins::all(one);
+            }
+            if let Some(four) = numbers(a.get("margins"), 4)? {
+                let [top, left, bottom, right] = [four[0], four[1], four[2], four[3]];
+                if four.iter().any(|v| !(v.is_finite() && *v >= 0.0)) {
+                    return Err(bad("margins must be zero or more"));
+                }
+                style.margins = print::Margins { top, left, bottom, right };
+            }
+            if let Some(one) = a.opt_num("gutter")? {
+                if !(one.is_finite() && one >= 0.0) {
+                    return Err(bad("gutter must be zero or more"));
+                }
+                style.gutter = (one, one);
+            }
+            if let Some(two) = numbers(a.get("gutters"), 2)? {
+                if two.iter().any(|v| !(v.is_finite() && *v >= 0.0)) {
+                    return Err(bad("gutters must be zero or more"));
+                }
+                style.gutter = (two[0], two[1]);
+            }
+            if let Some(name) = a.opt_str("align")? {
+                style.align = print::CellAlign::parse(name).ok_or_else(|| bad(format!("unknown align {name:?}")))?;
+            }
+            style.crop_marks = a.opt_bool("crop_marks")?.unwrap_or(false);
+            style
+        };
+        let settings = print::Settings { pages, paper, orientation, layout, content, raster, crops: Vec::new(), area, sheet };
         let allows = self.doc(a)?.allows_printing();
         let laid_out = self.printed_sheets(id, &sizes, &settings, marks.as_ref().filter(|_| allows))?;
         let sheets = laid_out.len();
@@ -754,4 +789,20 @@ mod tests {
         assert_eq!(media, [print::media_option(index).as_ref().unwrap()]);
         assert!(job.options.contains(&("InputSlot".to_string(), "Tray3".to_string())));
     }
+}
+
+/// `value` as an array of exactly `count` numbers, or `None` when it is absent.
+fn numbers(value: Option<&Value>, count: usize) -> Result<Option<Vec<f64>>> {
+    let Some(value) = value else { return Ok(None) };
+    let Some(items) = value.as_array().filter(|items| items.len() == count) else {
+        return Err(bad(format!("give {count} numbers")));
+    };
+    let mut out = Vec::with_capacity(count);
+    for item in items {
+        let Some(v) = item.as_f64().filter(|v| v.is_finite()) else {
+            return Err(bad(format!("give {count} numbers")));
+        };
+        out.push(v);
+    }
+    Ok(Some(out))
 }

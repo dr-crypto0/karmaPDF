@@ -36,8 +36,13 @@ impl PdfCraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn update_logic(&mut self, ctx: &egui::Context) {
         self.updater.tick(ctx);
+        // This build is a fixed local build for one print shop: it must never offer an update
+        // over a customer's job, and an update would replace the added page tools anyway. So the
+        // check at start is off here whatever the preference says; Help ▸ Check for updates
+        // still runs one when someone asks for it.
+        const CHECK_AT_START: bool = false;
         // Settled on the first frame: a preference turned on later waits for the next start.
-        if std::mem::take(&mut self.startup_check) && self.update_check_at_start {
+        if CHECK_AT_START && std::mem::take(&mut self.startup_check) && self.update_check_at_start {
             self.updater.check_at_start();
         }
         // Answer any closed check-result dialog before `show_update_check`, so dismissing or

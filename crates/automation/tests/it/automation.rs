@@ -7104,6 +7104,23 @@ fn printing_through_tools() {
     assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
     let printed = ok(&mut a, "doc_open", json!({ "path": "sheets.pdf" }))["doc"].as_u64().unwrap();
     assert_eq!(ok(&mut a, "doc_info", json!({ "doc": printed }))["document"]["pages"].as_u64(), Some(n.div_ceil(4)));
+    // The n-up sheet's margins, gutters, alignment and trim marks, as Quite Imposing draws them.
+    let r = ok(
+        &mut a,
+        "doc_print",
+        json!({ "doc": doc, "layout": "multiple", "per_sheet": 4, "margin": 30, "gutter": 12, "align": "top-left", "crop_marks": true, "path": "marks.pdf" }),
+    );
+    assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
+    assert!(
+        matches!(a.call("doc_print", &json!({ "doc": doc, "layout": "multiple", "margin": -1, "path": "x.pdf" })), Err(ToolError::InvalidArgs(m)) if m.contains("margin"))
+    );
+    assert!(
+        matches!(a.call("doc_print", &json!({ "doc": doc, "layout": "multiple", "align": "middle", "path": "x.pdf" })), Err(ToolError::InvalidArgs(m)) if m.contains("align"))
+    );
+    assert!(matches!(
+        a.call("doc_print", &json!({ "doc": doc, "layout": "multiple", "gutters": [12], "path": "x.pdf" })),
+        Err(ToolError::InvalidArgs(_))
+    ));
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "pages": "1", "layout": "poster", "scale": 400, "path": "poster.pdf" }));
     assert!(r["sheets"].as_u64().unwrap() > 1);
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "booklet", "creep": 1.5, "path": "booklet.pdf" }));

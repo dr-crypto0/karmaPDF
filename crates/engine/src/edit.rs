@@ -23,6 +23,47 @@ pub enum Edit {
         pages: Vec<usize>,
         degrees: i64,
     },
+    /// Adjust Page Sizes: every listed page is scaled, padded or cropped onto the target size
+    /// (Quite Imposing's Adjust Page sizes; see [`pdfcraft_organize::resize_pages`]).
+    ResizePages {
+        pages: Vec<usize>,
+        options: pdfcraft_organize::ResizeOptions,
+    },
+    /// Step and repeat: each listed page is replaced by a sheet of copies of it
+    /// (Quite Imposing's Step and repeat; see [`pdfcraft_organize::repeat_pages`]).
+    RepeatPages {
+        pages: Vec<usize>,
+        options: pdfcraft_organize::RepeatOptions,
+    },
+    /// Join two pages side by side into one (Quite Imposing's Join Two Pages; see
+    /// [`pdfcraft_organize::join_pages`]).
+    JoinPages {
+        first: usize,
+        second: usize,
+    },
+    /// Shuffle even/odd pages: reorder the odds before the evens and/or reverse and turn the
+    /// evens (Quite Imposing's Shuffle Even/Odd Pages; see [`pdfcraft_organize::shuffle_pages`]).
+    ShufflePages {
+        options: pdfcraft_organize::ShuffleOptions,
+    },
+    /// Tile: each listed page is replaced by sheets that together hold it (Quite Imposing's
+    /// Tile; see [`pdfcraft_organize::tile_pages`]).
+    TilePages {
+        pages: Vec<usize>,
+        options: pdfcraft_organize::TileOptions,
+    },
+    /// Manual imposition: place pages on a sheet at chosen positions, scales and angles (Quite
+    /// Imposing's Manual Imposition; see [`pdfcraft_organize::impose_pages`]).
+    ImposePages {
+        sheet: usize,
+        placements: Vec<pdfcraft_organize::Placement>,
+    },
+    /// Trim or add space at one edge, put the pages on one size, and/or shift their contents
+    /// (Quite Imposing's Trim And Shift; see [`pdfcraft_organize::trim_shift_pages`]).
+    TrimShiftPages {
+        pages: Vec<usize>,
+        options: pdfcraft_organize::TrimShiftOptions,
+    },
     DeletePages {
         pages: Vec<usize>,
     },

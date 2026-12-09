@@ -160,12 +160,47 @@ fn oriented(paper: (f64, f64), o: Orientation, landscape_wanted: bool) -> (f64, 
 
 /// Place a page of display size `(dw, dh)` inside `cell` (sheet space), scaled by `s`
 /// (centred), optionally rotated 90° (counter-clockwise).
-fn place_in(page: usize, (dw, dh): (f64, f64), cell: [f64; 4], s: f64, rotate: bool) -> Placement {
+fn place_in(page: usize, d: (f64, f64), cell: [f64; 4], s: f64, rotate: bool) -> Placement {
+    place_aligned(page, d, cell, s, rotate, crate::CellAlign::Center)
+}
+
+/// `place_in`, with the page put at `align` in its cell rather than centred.
+fn place_aligned(page: usize, (dw, dh): (f64, f64), cell: [f64; 4], s: f64, rotate: bool, align: crate::CellAlign) -> Placement {
+    use crate::CellAlign;
     let (cw, ch) = (cell[2] - cell[0], cell[3] - cell[1]);
     let (pw, ph) = if rotate { (dh * s, dw * s) } else { (dw * s, dh * s) };
-    let (x, y) = (cell[0] + (cw - pw) / 2.0, cell[1] + (ch - ph) / 2.0);
+    let (x, y) = match align {
+        CellAlign::TopLeft => (0.0, ch - ph),
+        CellAlign::Top => ((cw - pw) / 2.0, ch - ph),
+        CellAlign::TopRight => (cw - pw, ch - ph),
+        CellAlign::Left => (0.0, (ch - ph) / 2.0),
+        CellAlign::Center => ((cw - pw) / 2.0, (ch - ph) / 2.0),
+        CellAlign::Right => (cw - pw, (ch - ph) / 2.0),
+        CellAlign::BottomLeft => (0.0, 0.0),
+        CellAlign::Bottom => ((cw - pw) / 2.0, 0.0),
+        CellAlign::BottomRight => (cw - pw, 0.0),
+    };
+    let (x, y) = (cell[0] + x, cell[1] + y);
     let matrix = if rotate { Matrix([0.0, s, -s, 0.0, x + pw, y]) } else { Matrix([s, 0.0, 0.0, s, x, y]) };
     Placement { page, matrix, clip: [0.0, 0.0, dw, dh] }
+}
+
+/// Trim marks around the box `[x0, y0, x1, y1]`: two short lines at each corner, `TRIM_GAP` away
+/// from the edge and `TRIM_LENGTH` long, so the printed sheet shows where to cut.
+fn trim_marks([x0, y0, x1, y1]: [f64; 4]) -> Vec<[f64; 4]> {
+    const TRIM_GAP: f64 = 4.0;
+    const TRIM_LENGTH: f64 = 12.0;
+    let (l, r, b, t) = (x0 - TRIM_GAP, x1 + TRIM_GAP, y0 - TRIM_GAP, y1 + TRIM_GAP);
+    vec![
+        [l - TRIM_LENGTH, b, l, b],
+        [l, b - TRIM_LENGTH, l, b],
+        [r, b, r + TRIM_LENGTH, b],
+        [r, b - TRIM_LENGTH, r, b],
+        [l - TRIM_LENGTH, t, l, t],
+        [l, t, l, t + TRIM_LENGTH],
+        [r, t, r + TRIM_LENGTH, t],
+        [r, t, r, t + TRIM_LENGTH],
+    ]
 }
 
 /// The most creep per sheet, in points. Paper adds a fraction of a point per sheet; more is a mistake.
@@ -281,9 +316,17 @@ pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, P
                 (cols, rows, false)
             };
             let size = oriented(paper, settings.orientation, sheet_landscape);
-            let gap = 6.0;
-            let (aw, ah) = (size.0 - 2.0 * MARGIN, size.1 - 2.0 * MARGIN);
-            let (cw, ch) = ((aw - gap * (gc - 1) as f64) / gc as f64, (ah - gap * (gr - 1) as f64) / gr as f64);
+            let style = settings.sheet;
+            if !(style.gutter.0.is_finite() && style.gutter.1.is_finite() && style.gutter.0 >= 0.0 && style.gutter.1 >= 0.0) {
+                return Err(PrintError::Invalid("the gutters must be zero or more".into()));
+            }
+            if style.margins.horizontal() < 0.0 || style.margins.vertical() < 0.0 {
+                return Err(PrintError::Invalid("the margins must be zero or more".into()));
+            }
+            let (gap, gap_v) = style.gutter;
+            let margins = style.margins;
+            let (aw, ah) = (size.0 - margins.horizontal(), size.1 - margins.vertical());
+            let (cw, ch) = ((aw - gap * (gc - 1) as f64) / gc as f64, (ah - gap_v * (gr - 1) as f64) / gr as f64);
             if cw <= 0.0 || ch <= 0.0 {
                 return Err(PrintError::Invalid("the page grid does not fit on the paper".into()));
             }
@@ -294,12 +337,12 @@ pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, P
                     // Marks align across every sheet, including unoccupied cells. Cut in the
                     // middle of each gutter; marks stay in the printable area, clear of cells.
                     for col in 1..gc {
-                        let x = MARGIN + col as f64 * (cw + gap) - gap / 2.0;
-                        sheet.lines.extend([[x, MARGIN, x, MARGIN + 8.0], [x, size.1 - MARGIN - 8.0, x, size.1 - MARGIN]]);
+                        let x = margins.left + col as f64 * (cw + gap) - gap / 2.0;
+                        sheet.lines.extend([[x, margins.bottom, x, margins.bottom + 8.0], [x, size.1 - margins.top - 8.0, x, size.1 - margins.top]]);
                     }
                     for row in 1..gr {
-                        let y = size.1 - MARGIN - row as f64 * (ch + gap) + gap / 2.0;
-                        sheet.lines.extend([[MARGIN, y, MARGIN + 8.0, y], [size.0 - MARGIN - 8.0, y, size.0 - MARGIN, y]]);
+                        let y = size.1 - margins.top - row as f64 * (ch + gap_v) + gap_v / 2.0;
+                        sheet.lines.extend([[margins.left, y, margins.left + 8.0, y], [size.0 - margins.right - 8.0, y, size.0 - margins.right, y]]);
                     }
                 }
                 for k in 0..per_sheet {
@@ -318,8 +361,8 @@ pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, P
                         PageOrder::Vertical => (k / gr, k % gr),
                         PageOrder::VerticalReversed => (gc - 1 - k / gr, k % gr),
                     };
-                    let x0 = MARGIN + col as f64 * (cw + gap);
-                    let y1 = size.1 - MARGIN - row as f64 * (ch + gap);
+                    let x0 = margins.left + col as f64 * (cw + gap);
+                    let y1 = size.1 - margins.top - row as f64 * (ch + gap_v);
                     let cell = [x0, y1 - ch, x0 + cw, y1];
                     let d = sizes.get(p).copied().ok_or_else(|| PrintError::Invalid("page size is missing".into()))?;
                     if !(d.0.is_finite() && d.1.is_finite() && d.0 > 0.0 && d.1 > 0.0) {
@@ -330,10 +373,13 @@ pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, P
                     if !s.is_finite() || s <= 0.0 {
                         return Err(PrintError::Invalid("page size cannot be scaled to the grid".into()));
                     }
-                    let pl = place_in(p, d, cell, s, rotate);
+                    let pl = place_aligned(p, d, cell, s, rotate, style.align);
                     if border {
                         let b = pl.matrix.bbox(pl.clip);
                         sheet.borders.push(b);
+                    }
+                    if style.crop_marks {
+                        sheet.lines.extend(trim_marks(pl.matrix.bbox(pl.clip)));
                     }
                     sheet.placed.push(pl);
                 }

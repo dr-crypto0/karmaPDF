@@ -3236,6 +3236,88 @@ evidence = ["crates/ui-egui/tests/it/pageboxes.rs::set_page_boxes_dialog_applies
 notes = "crop/trim/bleed/art/media, margins in pt/in/mm, page ranges, preview; no Remove white margins yet"
 
 [[feature]]
+id = "organize.adjust-page-sizes"
+title = "Adjust page sizes (scale, pad or crop to a target size)"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.resize"]
+tools = ["page_resize"]
+evidence = ["crates/organize/src/tests.rs::resize_scales_every_page_to_the_target_as_vectors", "crates/organize/src/tests.rs::resize_proportional_keeps_one_scale_and_centres_the_page", "crates/organize/src/tests.rs::resize_without_scaling_crops_or_pads", "crates/organize/src/tests.rs::resize_rotates_when_that_fits_the_shape", "crates/organize/src/tests.rs::resize_verify_reports_mismatched_pages_and_changes_nothing", "crates/automation/src/tests.rs::page_resize_scales_every_page_to_millimetres_and_undoes", "crates/organize/src/tests.rs::resize_to_a_percentage_keeps_proportions_per_page", "crates/automation/src/tests.rs::page_resize_to_a_percentage_scales_each_page_by_its_own_size", "crates/automation/src/tests.rs::page_resize_keeps_the_artwork_drawable"]
+notes = "The free counterpart of Quite Imposing's Adjust Page sizes: anamorphic (independent width/height), proportional (one scale, white space) and no-scale (crop or pad) modes, optional 90° rotation when it fits the target's shape better, enlarge/shrink limits, and verify-only. Width and height are in points, or mm/cm/in through `units`. The artwork stays vector: the page becomes a Form XObject drawn with one matrix, so text stays selectable in the saved file. Page boxes other than media/crop are dropped and /Rotate becomes 0 so the page displays at the target size. Missing: bleed handling (Quite Imposing keeps the bleed and reports an effective imposition size), annotations and form widgets are not transformed, a fixed percentage scale is supported (Quite Imposing's Fixed percentage scale), and the dialog is Adjust Page Sizes (command page.resize)."
+
+[[feature]]
+id = "organize.step-and-repeat"
+title = "Step and repeat (fill a sheet with copies of one page)"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.repeat"]
+tools = ["page_repeat"]
+evidence = ["crates/organize/src/tests.rs::repeat_fills_a_sheet_with_copies_at_their_own_size", "crates/organize/src/tests.rs::repeat_crops_the_sheet_to_the_copies", "crates/organize/src/tests.rs::repeat_rejects_a_sheet_without_copies", "crates/automation/src/tests.rs::page_repeat_fills_a_sheet_with_copies_and_undoes"]
+notes = "The free counterpart of Quite Imposing's Step and repeat: copies of each page at 100% on a sheet (columns × rows, gaps, margin), centred or from the top left, the sheet sized by the dialog or cropped to the copies, optional cut marks. Each listed page becomes one sheet; the copies are vector Form XObject draws. Missing: booklet-style placement and per-copy scaling, and the sheet cannot be chosen per page."
+
+[[feature]]
+id = "organize.shuffle-even-odd"
+title = "Shuffle even and odd pages for one-sided duplex printing"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.shuffle"]
+tools = ["page_shuffle"]
+evidence = ["crates/organize/src/tests.rs::shuffle_moves_the_odd_pages_before_the_even_pages", "crates/organize/src/tests.rs::shuffle_reverses_and_turns_the_even_pages_without_reordering", "crates/organize/src/tests.rs::shuffle_with_defaults_changes_nothing", "crates/automation/src/tests.rs::page_shuffle_moves_the_odds_before_the_evens_and_undoes", "crates/automation/src/tests.rs::page_shuffle_turns_the_even_pages_upside_down_without_reordering"]
+notes = "The free counterpart of Quite Imposing's Shuffle Even/Odd Pages: odd pages first then even, optionally reversing the evens among themselves and turning each even page 180 degrees for a back side. Missing: splitting the odds and evens into two documents and joining two documents, which need a second document and are not in automation sequences in Quite Imposing either."
+[[feature]]
+id = "organize.join-two-pages"
+title = "Join two pages side by side without scaling"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.join"]
+tools = ["page_join"]
+evidence = ["crates/organize/src/tests.rs::join_puts_two_pages_side_by_side_without_scaling", "crates/organize/src/tests.rs::join_refuses_the_same_page_twice_and_a_missing_page", "crates/organize/src/tests.rs::joining_repeatedly_joins_three_pages", "crates/automation/src/tests.rs::page_join_puts_two_pages_side_by_side_and_undoes"]
+notes = "The free counterpart of Quite Imposing's Join Two Pages: two pages at their own size, top-aligned, first on the left, the second page deleted; repeat to join more. Missing: choosing the vertical alignment and the relative order of the two pages."
+[[feature]]
+id = "organize.trim-and-shift"
+title = "Trim or add space at an edge, one size, and shift the contents"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.trim"]
+tools = ["page_trim"]
+evidence = ["crates/organize/src/tests.rs::trim_crops_one_edge_and_keeps_the_contents_inside", "crates/organize/src/tests.rs::adding_space_extends_an_edge_without_scaling_the_page", "crates/organize/src/tests.rs::same_size_centres_the_page_on_the_new_sheet", "crates/organize/src/tests.rs::shifting_moves_the_contents_within_the_same_page", "crates/organize/src/tests.rs::trim_rejects_an_amount_that_empties_the_page", "crates/automation/src/tests.rs::page_trim_crops_an_edge_and_undoes", "crates/automation/src/tests.rs::page_trim_puts_the_pages_on_one_size", "crates/automation/src/tests.rs::page_trim_shifts_the_contents_without_resizing", "crates/automation/src/tests.rs::page_trim_rejects_contradictory_or_empty_choices"]
+notes = "The free counterpart of Quite Imposing's Trim And Shift: crop one edge, extend one edge, or centre every page on one size, optionally shifting the contents, each in units. The page is redrawn as a vector Form XObject so a trim cannot uncover what the old crop hid (the improved mode) and a shift moves the artwork. Missing: the original (page-box) mode, booklet creep, and the even/odd page subset (apply twice through the Pages row)."
+
+[[feature]]
+id = "organize.tile"
+title = "Tile a page too big for the press over sheets of the press size"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.tile"]
+tools = ["page_tile"]
+evidence = ["crates/organize/src/tests.rs::tiling_cuts_a_big_page_into_sheets_in_reading_order", "crates/organize/src/tests.rs::tiling_shares_the_overlap_between_neighbouring_pieces", "crates/organize/src/tests.rs::tiling_needs_an_overlap_smaller_than_the_sheet", "crates/automation/src/tests.rs::page_tile_cuts_a_page_into_sheets_in_millimetres", "crates/automation/src/tests.rs::page_tile_rejects_an_overlap_as_large_as_the_sheet"]
+notes = "The free counterpart of Quite Imposing's Tile: each page becomes as many sheets of the chosen size as it takes to hold it, in reading order (the top row first), with an overlap shared by neighbours so the pieces can be joined without a seam, each piece vector artwork drawn on its own page. Nothing is scaled, so resize first when the artwork should shrink to the tiles."
+
+[[feature]]
+id = "organize.manual-imposition"
+title = "Manual imposition: place any page at any position on a sheet"
+area = "D"
+tier = "P1"
+milestone = "M4"
+status = "shipped"
+commands = ["page.impose"]
+tools = ["doc_impose"]
+evidence = ["crates/organize/src/tests.rs::manual_imposition_places_pages_at_their_positions_and_angles", "crates/organize/src/tests.rs::manual_imposition_stacks_placements_of_one_page", "crates/organize/src/tests.rs::manual_imposition_rejects_bad_placements", "crates/automation/src/tests.rs::doc_impose_places_pages_on_one_sheet_without_adding_pages", "crates/automation/src/tests.rs::doc_impose_rejects_a_scale_of_zero"]
+notes = "The free counterpart of Quite Imposing's Manual Imposition: pages are placed on a sheet page at chosen positions, scales and angles, drawn on top of the sheet's own artwork through form XObjects so the result stays vector. It runs through the automation interface only (no dialog yet), the way Quite Imposing's own manual imposition is a step-by-step command rather than a one-shot dialog; the page count never changes, and undo restores the sheet."
+
+[[feature]]
 id = "organize.crop-tool"
 title = "Crop pages by dragging a rectangle"
 area = "D"
@@ -8374,7 +8456,7 @@ status = "shipped"
 commands = ["print.dialog"]
 tools = ["doc_print"]
 evidence = ["crates/print/src/tests.rs::multiple_pages_per_sheet", "crates/automation/tests/it/automation.rs::printing_through_tools", "crates/print/src/tests.rs::cut_stack_keeps_piles_in_order_and_blanks_in_place", "crates/print/src/tests.rs::cutting_and_stacking_recovers_every_selected_page", "crates/automation/tests/it/automation.rs::cut_stack_printing_through_tools", "crates/ui-egui/tests/it/print.rs::cut_stack_dialog_previews_saves_and_refuses_duplex", "crates/print/src/tests.rs::a_custom_grid_is_laid_out_as_given_on_the_chosen_sheet", "crates/automation/tests/it/automation.rs::custom_pages_per_sheet_prints_the_grid_as_given", "crates/ui-egui/tests/it/print.rs::custom_pages_per_sheet_takes_columns_by_rows"]
-notes = "2/4/6/9/16 (the sheet turns to suit the grid with Auto orientation) or Custom columns by rows, 1-99 each, laid out across and down the sheet as oriented (Auto prints portrait; doc_print cols/rows); four sequential orders, borders, auto-rotate; also single-sided cut-and-stack order with aligned gutter cut marks, blank padding and range/reverse support (an extension, not an Acrobat parity claim). Duplex cut-and-stack is refused."
+notes = "2/4/6/9/16 (the sheet turns to suit the grid with Auto orientation) or Custom columns by rows, 1-99 each, laid out across and down the sheet as oriented (Auto prints portrait; doc_print cols/rows); four sequential orders, borders, auto-rotate; also single-sided cut-and-stack order with aligned gutter cut marks, blank padding and range/reverse support (an extension, not an Acrobat parity claim). Duplex cut-and-stack is refused. doc_print and the Print dialog's Multiple tab take the sheet's margin/margins, gutter/gutters, one of nine align positions and crop_marks, drawing trim marks outside each placed page the way Quite Imposing's margins and spacing, alignment and crop marks do; the tests an_n_up_grid_takes_its_margins_gutters_alignment_and_trim_marks and an_n_up_grid_refuses_negative_margins_and_gutters cover the engine, and the dialog rows share its Settings."
 
 [[feature]]
 id = "print.booklet"

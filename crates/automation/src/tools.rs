@@ -304,6 +304,109 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["doc", "degrees"],
             )),
+        t("page_resize", "Adjust page sizes", "Scale, pad or crop pages onto a target size (Acrobat's print-production counterpart: Quite Imposing's Adjust Page sizes). width and height are the target page size in units (default pt; mm, cm and in are converted to PDF points). mode anamorphic (default) scales width and height independently, so the page fills the target exactly; proportional scales both by one factor, centred, and adds white space where the shapes differ; none does not scale at all and crops or pads the page instead. rotate never (default), clockwise or counterclockwise turns a page by 90° first when that brings its shape closer to the target's. enlarge (default true) allows scaling up and shrink (default true) scaling down; with either off a page may end up smaller than the target, padded with white space. The artwork stays vector: the old page becomes a Form XObject and the new page content draws it with one matrix. Page boxes other than the media and crop boxes are dropped and the page's rotation becomes 0, so the result displays at the target size; annotations, links and comments are not transformed. verify (default false) changes nothing and fails, naming the pages, unless every page already is the target size. percentage scales each page to that percentage of its own size (Quite Imposing's Fixed percentage scale) and replaces width and height, which are then not needed. Undoable.")
+            .cmd("page.resize")
+            .with(schema(
+                json!({
+                    "doc": doc(), "pages": pages("to resize (default: all)"),
+                    "width": { "type": "number", "exclusiveMinimum": 0, "description": "Target width, in units." },
+                    "height": { "type": "number", "exclusiveMinimum": 0, "description": "Target height, in units." },
+                    "percentage": { "type": "number", "exclusiveMinimum": 0, "description": "Scale each page to this percentage of its own size instead of to width × height." },
+                    "units": { "type": "string", "enum": ["pt", "mm", "cm", "in"], "description": "Unit of width and height (default pt)." },
+                    "mode": { "type": "string", "enum": ["anamorphic", "proportional", "none"] },
+                    "rotate": { "type": "string", "enum": ["never", "clockwise", "counterclockwise"] },
+                    "enlarge": { "type": "boolean" },
+                    "shrink": { "type": "boolean" },
+                    "verify": { "type": "boolean" },
+                }),
+                &["doc"],
+            )),
+        t("page_repeat", "Step and repeat", "Fill a sheet with copies of each page at its own size, 100%, for printing a label or a card many times on one sheet (Acrobat's print-production counterpart: Quite Imposing's Step and repeat). columns and rows are the copies across and down (default 2 and 2); sheet_width and sheet_height are the sheet in units (default pt; the sheet is A4 when both are left out); gap, gap_x and gap_y space the copies (default 10); margin is the space around them (default 10). The copies are centred unless center is false, and with crop true the sheet is cropped to the copies and their margin instead of the sheet size. marks draws thin cut marks at the copies' corners. Each listed page becomes one sheet of copies, vector, and the result reports the sheets and the copies on each. Undoable.")
+            .cmd("page.repeat")
+            .with(schema(
+                json!({
+                    "doc": doc(), "pages": pages("to repeat (default: all)"),
+                    "columns": { "type": "integer", "minimum": 1 },
+                    "rows": { "type": "integer", "minimum": 1 },
+                    "sheet_width": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet width, in units." },
+                    "sheet_height": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet height, in units." },
+                    "units": { "type": "string", "enum": ["pt", "mm", "cm", "in"], "description": "Unit of the sheet size, gap and margin (default pt)." },
+                    "gap": { "type": "number", "minimum": 0, "description": "Space between copies, both ways, in units." },
+                    "gap_x": { "type": "number", "minimum": 0 },
+                    "gap_y": { "type": "number", "minimum": 0 },
+                    "margin": { "type": "number", "minimum": 0, "description": "Space around the copies, in units." },
+                    "center": { "type": "boolean" },
+                    "crop": { "type": "boolean" },
+                    "marks": { "type": "boolean" },
+                }),
+                &["doc"],
+            )),
+        t("page_shuffle", "Shuffle even/odd pages", "Reorder the document for one-sided duplex printing, as Quite Imposing's Shuffle Even/Odd Pages does: mode \"odds_first\" moves every odd page (1st, 3rd, 5th…) before every even page (2nd, 4th, 6th…), while \"keep\" (default) leaves the order alone; reverse_evens reverses the even pages among themselves; upside_down turns each even page by 180 degrees to correct a back side printed the wrong way up. Settings can be combined. The page contents do not change, only the order and the even pages' rotation; links and bookmarks may not survive, as with any reordering. Undoable.")
+            .cmd("page.shuffle")
+            .with(schema(
+                json!({
+                    "doc": doc(),
+                    "mode": { "type": "string", "enum": ["keep", "odds_first"], "description": "Whether the odd pages move before the even ones (default keep)." },
+                    "reverse_evens": { "type": "boolean", "description": "Reverse the even pages among themselves." },
+                    "upside_down": { "type": "boolean", "description": "Turn each even page by 180 degrees." },
+                }),
+                &["doc"],
+            )),
+        t("page_join", "Join two pages", "Put two pages side by side on one sheet, as Quite Imposing's Join Two Pages does: first and second are 1-based page numbers; the sheet is as wide as the two pages together and as tall as the taller of them, each page at its own size and top-aligned, the first on the left, and the second page is deleted. Nothing is scaled: crop the pages first to remove space. Joining repeatedly joins three or more pages. Links and bookmarks may not survive. Undoable.")
+            .cmd("page.join")
+            .with(schema(
+                json!({
+                    "doc": doc(),
+                    "first": { "type": "integer", "minimum": 1, "description": "1-based page number of the left page." },
+                    "second": { "type": "integer", "minimum": 1, "description": "1-based page number of the right page." },
+                }),
+                &["doc", "first", "second"],
+            )),
+        t("page_trim", "Trim and shift", "Crop or add space at one page edge, put the pages on one size, or move the contents, as Quite Imposing's Trim And Shift does. The page is redrawn on a sheet of its new size and the artwork is placed on it (the \"improved\" mode), so a trim cannot uncover what the old crop hid; annotations and form fields are left where they were. Choose at most one size change: edge with trim crops that much off that edge; edge with add extends that edge by that much, the new area empty; width and height put the page, centred, on a sheet of that size and cut off what does not fit. shift_x and shift_y move the contents by that much (right and up positive) and can be combined with any size change. Amounts are in units (default pt), the shift always in points. The result reports each page's size before and the sheet after. Undoable.")
+            .cmd("page.trim")
+            .with(schema(
+                json!({
+                    "doc": doc(), "pages": pages("to trim (default: all)"),
+                    "edge": { "type": "string", "enum": ["left", "right", "top", "bottom"], "description": "The edge trim or add touches." },
+                    "trim": { "type": "number", "exclusiveMinimum": 0, "description": "Amount to crop off edge." },
+                    "add": { "type": "number", "exclusiveMinimum": 0, "description": "Amount to extend edge by." },
+                    "width": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet width, with height." },
+                    "height": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet height, with width." },
+                    "shift_x": { "type": "number", "description": "Move the contents right by this many points." },
+                    "shift_y": { "type": "number", "description": "Move the contents up by this many points." },
+                    "units": { "type": "string", "enum": ["pt", "mm", "cm", "in"], "description": "Unit of trim, add, width and height (default pt)." },
+                }),
+                &["doc"],
+            )),
+        t("page_tile", "Tile", "Cut pages that are too big for the press into sheets that fit it, as Quite Imposing's Tile does: each page becomes enough sheets to hold it, in reading order (the top row first), each drawing its part of the artwork. sheet_width and sheet_height are the sheet in units (default pt; A4 when both are left out) and overlap is how much neighbouring sheets share so the artwork can be joined without a seam (default 0; it must be smaller than the sheet). Nothing is scaled: resize the page first. Undoable.")
+            .cmd("page.tile")
+            .with(schema(
+                json!({
+                    "doc": doc(), "pages": pages("to tile (default: all)"),
+                    "sheet_width": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet width, in units." },
+                    "sheet_height": { "type": "number", "exclusiveMinimum": 0, "description": "Sheet height, in units." },
+                    "overlap": { "type": "number", "minimum": 0, "description": "Shared margin between neighbouring sheets, in units." },
+                    "units": { "type": "string", "enum": ["pt", "mm", "cm", "in"], "description": "Unit of the sheet size and overlap (default pt)." },
+                }),
+                &["doc"],
+            )),
+        t("doc_impose", "Manual imposition", "Place pages from the document onto one sheet wherever you want them, as Quite Imposing's Manual Imposition does: the sheet keeps its own artwork and each placed page is drawn on top through a form, so everything stays vector. sheet is the 1-based page that receives the pages, and placements lists them in drawing order; each has a 1-based page, x and y for the lower-left corner (in units, from the sheet's lower-left, default 0), scale (default 1, its own size) and rotation in degrees anticlockwise (default 0). Undoable.")
+            .cmd("page.impose")
+            .with(schema(
+                json!({
+                    "doc": doc(),
+                    "sheet": { "type": "integer", "minimum": 1, "description": "The 1-based page sheet that receives the pages." },
+                    "placements": { "type": "array", "minItems": 1, "maxItems": 2000, "description": "Pages to place, in drawing order.", "items": { "type": "object", "properties": {
+                        "page": { "type": "integer", "minimum": 1, "description": "1-based source page." },
+                        "x": { "type": "number", "description": "Left of the lower-left corner, in units from the sheet's left (default 0)." },
+                        "y": { "type": "number", "description": "Lower-left corner height, in units from the sheet's bottom (default 0)." },
+                        "scale": { "type": "number", "exclusiveMinimum": 0, "description": "Scale of the placed page (default 1)." },
+                        "rotation": { "type": "number", "description": "Degrees anticlockwise (default 0)." },
+                    }, "required": ["page"], "additionalProperties": false } },
+                    "units": { "type": "string", "enum": ["pt", "mm", "cm", "in"], "description": "Unit of x and y (default pt)." },
+                }),
+                &["doc", "sheet", "placements"],
+            )),
         t("page_enhance_camera", "Enhance camera image", "Straighten a photographed document (Scan & OCR ▸ Enhance ▸ Camera image): the part of the page inside the four corners (x1, y1, … x4, y4 in top-left-origin points, any order, a convex quadrilateral; when omitted, the document's edges are found automatically, or an error says they could not be) is warped to an upright rectangle that replaces what the page shows, at the page picture's own resolution (at most 600 dpi). mode is how it looks: original, colour (default), greyscale or bw (black and white, stored losslessly). level (0–100, default 0) then cleans the photo up: even lighting so the paper turns white (casts, shadows, dark edges), more contrast, and from 60 no isolated specks; colour ink stays colour. For bw the level is the threshold (higher keeps fainter strokes black). The page's comments, links and bookmarks stay. Undoable.")
             .cmd("ocr.enhance_camera")
             .with(schema(
@@ -791,7 +894,7 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "doc_print",
             "Print",
-            "Print with Acrobat's Print dialog options, or save the print-ready PDF. pages: a range such as \"1-3, 6, 9-\" (page labels allowed, \"(n)\" for the nth page whatever its label, unless a page is labelled exactly \"(n)\", since labels are looked up first; default all); subset odd/even (by page number, as Acrobat counts them: pages 2, 7-10 with even prints 2, 8 and 10, not every second page of the range); reverse. layout: fit (default), actual, shrink, custom (scale %), multiple (per_sheet 2/4/6/9/16, which turns the sheet to suit the grid, or a custom grid of cols across by rows down, each 1-99, on the sheet as oriented (auto prints portrait); order, border, auto_rotate; cut-stack order arranges single-sided sheets for cutting into piles and stacking left to right, top to bottom, keeping sheet order within each pile; duplex must be off), booklet (booklet_subset both/front/back, binding left/right; a booklet sets two-sided itself, as Acrobat does: both flips on the short edge, front or back prints one-sided), poster (scale %, overlap pt, cut_marks). marks (Acrobat's Marks and Bleeds, with a one-page-a-sheet layout: fit, actual, shrink or custom): a list of all, trim, bleed, registration, color_bars and page_info (document name, page n of N, date), drawn around each page on the printed copy only, in registration colour except the colour bars, at marks_weight points (0.1 to 4, default 0.25); the page is widened for them, so fit shrinks it to make room, and marks the document already has print once; not with as_image, color_management app or area. orientation auto/portrait/landscape; comments_forms document / document-and-markups (default) / document-and-stamps / form-fields-only; paper Letter/Legal/Tabloid, ARCH A/B/C/D/E1/E, ANSI C/D/E, A0/A1/A2/A3/A4/A5/A6, US #10 Envelope, a driver paper name from printer_papers, or dimensions \"<w>x<h>\"; when printer is given and paper is omitted, uses the printer's default paper if available; use layout actual for 100% in the print-ready PDF; printer drivers may still substitute paper or scale. Then path (save) or printer (a name or \"default\") with copies, collate, duplex off/long-edge/short-edge, grayscale, and options (driver options from printer_options, CUPS). color_management app (Acrobat's Color Handling, the app managing colours) prints the pages as images converted into color_profile with rendering_intent and black_point_compensation; turn the driver's own colour management off for that job, or the printer converts them again. Any caller-supplied `media` option is replaced by the paper the document was laid out on."
+            "Print with Acrobat's Print dialog options, or save the print-ready PDF. pages: a range such as \"1-3, 6, 9-\" (page labels allowed, \"(n)\" for the nth page whatever its label, unless a page is labelled exactly \"(n)\", since labels are looked up first; default all); subset odd/even (by page number, as Acrobat counts them: pages 2, 7-10 with even prints 2, 8 and 10, not every second page of the range); reverse. layout: fit (default), actual, shrink, custom (scale %), multiple (per_sheet 2/4/6/9/16, which turns the sheet to suit the grid, or a custom grid of cols across by rows down, each 1-99, on the sheet as oriented (auto prints portrait); order, border, auto_rotate; the sheet's margin (18 pt, or margins as top/left/bottom/right), gutter (6 pt, or gutters across/down), align (nine positions, default center) and crop_marks draw the grid and its trim marks as Quite Imposing's margins and spacing, alignment and crop marks do; cut-stack order arranges single-sided sheets for cutting into piles and stacking left to right, top to bottom, keeping sheet order within each pile; duplex must be off), booklet (booklet_subset both/front/back, binding left/right; a booklet sets two-sided itself, as Acrobat does: both flips on the short edge, front or back prints one-sided), poster (scale %, overlap pt, cut_marks). marks (Acrobat's Marks and Bleeds, with a one-page-a-sheet layout: fit, actual, shrink or custom): a list of all, trim, bleed, registration, color_bars and page_info (document name, page n of N, date), drawn around each page on the printed copy only, in registration colour except the colour bars, at marks_weight points (0.1 to 4, default 0.25); the page is widened for them, so fit shrinks it to make room, and marks the document already has print once; not with as_image, color_management app or area. orientation auto/portrait/landscape; comments_forms document / document-and-markups (default) / document-and-stamps / form-fields-only; paper Letter/Legal/Tabloid, ARCH A/B/C/D/E1/E, ANSI C/D/E, A0/A1/A2/A3/A4/A5/A6, US #10 Envelope, a driver paper name from printer_papers, or dimensions \"<w>x<h>\"; when printer is given and paper is omitted, uses the printer's default paper if available; use layout actual for 100% in the print-ready PDF; printer drivers may still substitute paper or scale. Then path (save) or printer (a name or \"default\") with copies, collate, duplex off/long-edge/short-edge, grayscale, and options (driver options from printer_options, CUPS). color_management app (Acrobat's Color Handling, the app managing colours) prints the pages as images converted into color_profile with rendering_intent and black_point_compensation; turn the driver's own colour management off for that job, or the printer converts them again. Any caller-supplied `media` option is replaced by the paper the document was laid out on."
         )
         .with(schema(
             json!({
@@ -807,6 +910,12 @@ pub fn tools() -> Vec<ToolDef> {
                 "order": { "type": "string", "enum": ["horizontal", "horizontal-reversed", "vertical", "vertical-reversed", "cut-stack"] },
                 "border": { "type": "boolean" },
                 "auto_rotate": { "type": "boolean" },
+                "margin": { "type": "number", "minimum": 0, "description": "With layout multiple: space kept clear at every sheet edge, in points (default 18)." },
+                "margins": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "With layout multiple: the top, left, bottom and right margins in points, instead of one margin all round." },
+                "gutter": { "type": "number", "minimum": 0, "description": "With layout multiple: space between columns and between rows, in points (default 6)." },
+                "gutters": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "With layout multiple: the space across (between columns) and down (between rows), in points." },
+                "align": { "type": "string", "enum": ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"], "description": "With layout multiple: where a page sits in its cell when the cell is bigger than the page (default center)." },
+                "crop_marks": { "type": "boolean", "description": "With layout multiple: draw trim marks just outside each placed page, so the sheets can be cut apart." },
                 "booklet_subset": { "type": "string", "enum": ["both", "front", "back"] },
                 "binding": { "type": "string", "enum": ["left", "right"] },
                 "creep": { "type": "number", "minimum": 0, "maximum": 10, "description": "Booklet creep compensation: points each sheet's pages move toward the fold, times the sheet's place from the outside (default 0)." },

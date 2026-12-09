@@ -731,6 +731,12 @@ impl PdfCraftApp {
             "page.boxes" => self.open_page_boxes(ctx, false),
             "page.extract" => self.open_extract(ctx),
             "page.rotate_dialog" => self.open_rotate(ctx),
+            "page.resize" => self.open_resize(ctx),
+            "page.repeat" => self.open_repeat(ctx),
+            "page.shuffle" => self.open_shuffle(ctx),
+            "page.join" => self.open_join(ctx),
+            "page.trim" => self.open_trim(ctx),
+            "page.tile" => self.open_tile(ctx),
             "page.split" => self.open_split(ctx, false),
             _ => return None,
         }

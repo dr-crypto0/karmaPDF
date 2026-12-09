@@ -5373,3 +5373,426 @@ fn page_form_keeps_explicit_zero_area_for_caller_validation() {
         }
     }
 }
+
+#[test]
+fn resize_scales_every_page_to_the_target_as_vectors() {
+    let mut doc = open(fixture());
+    let reports = resize_pages(&mut doc, &[0, 1, 2], &ResizeOptions::new(600.0, 200.0)).unwrap();
+    assert_eq!(reports.len(), 3);
+    // The rotated 300 × 400 pages display as 400 × 300; page 3 is 500 × 500.
+    assert_eq!(reports[0].from, (400.0, 300.0));
+    assert_eq!((reports[0].scale.0, reports[0].scale.1), (1.5, 200.0 / 300.0));
+    for report in &reports {
+        assert_eq!(report.to, (600.0, 200.0));
+        assert!(!report.rotated);
+    }
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    let pages = pdf.pages();
+    for i in 0..pages.len() {
+        assert_eq!(pages[i].render_dimensions(), (600.0, 200.0));
+    }
+    // The artwork is a Form XObject drawn with one matrix, not a bitmap.
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert!(text.contains(" cm /R"), "{text}");
+    assert!(text.contains(" Do Q"), "{text}");
+    let dict = doc.get(page);
+    let resources = doc.resolve(dict.as_dict().unwrap().get(b"Resources").unwrap()).as_dict().unwrap().clone();
+    let xobjects = doc.resolve(resources.get(b"XObject").unwrap()).as_dict().unwrap().clone();
+    // The stream's `/R<number> Do` needs the form in the page's own /XObject dictionary.
+    assert!(xobjects.get(b"R1").is_some() || xobjects.len() == 1, "{xobjects:?}");
+    assert_eq!(xobjects.len(), 1);
+}
+
+#[test]
+fn resize_proportional_keeps_one_scale_and_centres_the_page() {
+    let mut doc = open(fixture());
+    let mut options = ResizeOptions::new(600.0, 600.0);
+    options.mode = ResizeMode::Proportional;
+    let reports = resize_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].scale, (1.5, 1.5));
+    assert_eq!(reports[0].to, (600.0, 450.0));
+    // A 600 × 600 page with 75 points of white space above and below.
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => String::from_utf8_lossy(&s.decoded().unwrap()).into_owned(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    assert!(stream.contains("0 75 cm"), "{stream}");
+}
+
+#[test]
+fn resize_without_scaling_crops_or_pads() {
+    let mut doc = open(fixture());
+    let mut options = ResizeOptions::new(200.0, 200.0);
+    options.mode = ResizeMode::NoScale;
+    let reports = resize_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].scale, (1.0, 1.0));
+    assert!(reports[0].cropped);
+}
+
+#[test]
+fn resize_rotates_when_that_fits_the_shape() {
+    let mut doc = open(fixture());
+    let mut options = ResizeOptions::new(300.0, 400.0);
+    options.rotation = ResizeRotation::Clockwise;
+    let reports = resize_pages(&mut doc, &[0], &options).unwrap();
+    assert!(reports[0].rotated);
+    assert_eq!(reports[0].scale, (1.0, 1.0));
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages()[0].render_dimensions(), (300.0, 400.0));
+}
+
+#[test]
+fn resize_verify_reports_mismatched_pages_and_changes_nothing() {
+    let mut doc = open(fixture());
+    let mut options = ResizeOptions::new(600.0, 200.0);
+    options.verify = true;
+    let err = resize_pages(&mut doc, &[0, 1, 2], &options).unwrap_err();
+    assert_eq!(err, OrganizeError::Invalid("pages 1, 2, 3 are not the target size".into()));
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages()[0].render_dimensions(), (400.0, 300.0));
+}
+
+#[test]
+fn resize_rejects_a_non_positive_target() {
+    let mut doc = open(fixture());
+    for (w, h) in [(0.0, 10.0), (10.0, 0.0), (-1.0, 10.0), (f64::NAN, 10.0)] {
+        let err = resize_pages(&mut doc, &[0], &ResizeOptions::new(w, h)).unwrap_err();
+        assert!(matches!(err, OrganizeError::Invalid(_)), "{w} × {h}: {err}");
+    }
+}
+
+#[test]
+fn repeat_fills_a_sheet_with_copies_at_their_own_size() {
+    let mut doc = open(fixture());
+    let mut options = RepeatOptions::new(2, 2);
+    options.sheet = (900.0, 700.0);
+    let reports = repeat_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].copies, 4);
+    assert_eq!(reports[0].sheet, (900.0, 700.0));
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert_eq!(text.matches(" Do Q").count(), 4, "{text}");
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages()[0].render_dimensions(), (900.0, 700.0));
+}
+
+#[test]
+fn repeat_crops_the_sheet_to_the_copies() {
+    let mut doc = open(fixture());
+    let mut options = RepeatOptions::new(3, 1);
+    options.crop = true;
+    options.gap = (5.0, 5.0);
+    options.margin = 5.0;
+    let reports = repeat_pages(&mut doc, &[0], &options).unwrap();
+    // The page shows 400 × 300 (its /Rotate 90 turns 300 × 400): 3 copies and their gaps, twice the margin.
+    assert_eq!(reports[0].sheet, (400.0 * 3.0 + 5.0 * 2.0 + 10.0, 300.0 + 10.0));
+}
+
+#[test]
+fn repeat_rejects_a_sheet_without_copies() {
+    let mut doc = open(fixture());
+    let options = RepeatOptions::new(0, 2);
+    let err = repeat_pages(&mut doc, &[0], &options).unwrap_err();
+    assert!(matches!(err, OrganizeError::Invalid(_)), "{err}");
+}
+
+#[test]
+fn shuffle_moves_the_odd_pages_before_the_even_pages() {
+    let mut doc = open(fixture());
+    let before: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    assert_eq!(before.len(), 3);
+    let report = shuffle_pages(&mut doc, &ShuffleOptions { mode: ShuffleMode::OddsFirst, ..ShuffleOptions::default() }).unwrap();
+    assert_eq!(report, ShuffleReport { pages: 3, even: 1, reordered: true });
+    // The 1st and 3rd pages are the odd ones; the 2nd page moves after them.
+    let after: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    assert_eq!(after, vec![before[0], before[2], before[1]]);
+}
+
+#[test]
+fn shuffle_reverses_and_turns_the_even_pages_without_reordering() {
+    let mut doc = open(fixture());
+    duplicate_pages(&mut doc, &[0], None).unwrap();
+    assert_eq!(walk(&doc).unwrap().len(), 4);
+    let before: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    let options = ShuffleOptions { mode: ShuffleMode::Keep, reverse_evens: true, upside_down: true };
+    let report = shuffle_pages(&mut doc, &options).unwrap();
+    assert_eq!(report, ShuffleReport { pages: 4, even: 2, reordered: false });
+    let after: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    // Only the 2nd and 4th pages (0-based 1 and 3) trade places.
+    assert_eq!(after, vec![before[0], before[3], before[2], before[1]]);
+    // The fixture's pages inherit /Rotate 90; 180 more turns each even page to 270.
+    assert_eq!(page_rotation(&doc, 1).unwrap(), 270);
+    assert_eq!(page_rotation(&doc, 3).unwrap(), 270);
+    assert_eq!(page_rotation(&doc, 0).unwrap(), 90);
+    // The file still opens and saves with the shuffled order.
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    assert_eq!(hayro_syntax::Pdf::new(bytes).unwrap().pages().len(), 4);
+}
+
+#[test]
+fn shuffle_with_defaults_changes_nothing() {
+    let mut doc = open(fixture());
+    let before: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    let report = shuffle_pages(&mut doc, &ShuffleOptions::default()).unwrap();
+    assert_eq!(report, ShuffleReport { pages: 3, even: 1, reordered: false });
+    let after: Vec<ObjRef> = walk(&doc).unwrap().into_iter().map(|(page, _)| page).collect();
+    assert_eq!(after, before);
+    assert_eq!(page_rotation(&doc, 1).unwrap(), 90);
+}
+
+#[test]
+fn join_puts_two_pages_side_by_side_without_scaling() {
+    let mut doc = open(fixture());
+    let pages_before = walk(&doc).unwrap().len();
+    let report = join_pages(&mut doc, 0, 1).unwrap();
+    let [(lw, lh), (rw, rh)] = report.sizes;
+    assert_eq!(report.sheet, (lw + rw, lh.max(rh)));
+    assert_eq!(report.page, 0);
+    assert_eq!(report.pages, pages_before - 1);
+    assert_eq!(walk(&doc).unwrap().len(), pages_before - 1);
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert_eq!(text.matches(" Do Q").count(), 2, "{text}");
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    let (w, h) = pdf.pages()[0].render_dimensions();
+    assert!((w - report.sheet.0 as f32).abs() < 0.01, "{w} vs {}", report.sheet.0);
+    assert!((h - report.sheet.1 as f32).abs() < 0.01, "{h} vs {}", report.sheet.1);
+}
+
+#[test]
+fn join_refuses_the_same_page_twice_and_a_missing_page() {
+    let mut doc = open(fixture());
+    assert_eq!(join_pages(&mut doc, 1, 1).unwrap_err(), OrganizeError::Invalid("a page cannot be joined to itself".into()));
+    assert_eq!(join_pages(&mut doc, 0, 9), Err(OrganizeError::NoSuchPage(9)));
+}
+
+#[test]
+fn joining_repeatedly_joins_three_pages() {
+    let mut doc = open(fixture());
+    let first = join_pages(&mut doc, 0, 1).unwrap();
+    let second = join_pages(&mut doc, first.page, 1).unwrap();
+    assert_eq!(second.pages, 1);
+    assert_eq!(second.sheet.0, first.sheet.0 + second.sizes[1].0);
+}
+
+#[test]
+fn trim_crops_one_edge_and_keeps_the_contents_inside() {
+    let mut doc = open(fixture());
+    let mut options = TrimShiftOptions::default();
+    options.trim = Trim::FromEdge(TrimEdge::Left, 50.0);
+    let reports = trim_shift_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].from, (400.0, 300.0));
+    assert_eq!(reports[0].sheet, (350.0, 300.0));
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert!(text.contains("-50 0 cm"), "{text}");
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages()[0].render_dimensions(), (350.0, 300.0));
+}
+
+#[test]
+fn adding_space_extends_an_edge_without_scaling_the_page() {
+    let mut doc = open(fixture());
+    let mut options = TrimShiftOptions::default();
+    options.trim = Trim::Around(TrimEdge::Right, 100.0);
+    let reports = trim_shift_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].sheet, (500.0, 300.0));
+    let bytes = write_full(&doc, &SaveOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    assert_eq!(pdf.pages()[0].render_dimensions(), (500.0, 300.0));
+}
+
+#[test]
+fn same_size_centres_the_page_on_the_new_sheet() {
+    let mut doc = open(fixture());
+    let mut options = TrimShiftOptions::default();
+    options.trim = Trim::SameSize(600.0, 500.0);
+    let reports = trim_shift_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].sheet, (600.0, 500.0));
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert!(text.contains("100 100 cm"), "{text}");
+}
+
+#[test]
+fn shifting_moves_the_contents_within_the_same_page() {
+    let mut doc = open(fixture());
+    let options = TrimShiftOptions::shifted(20.0, -5.0);
+    let reports = trim_shift_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].sheet, (400.0, 300.0));
+    let page = walk(&doc).unwrap()[0].0;
+    let dict = doc.get(page);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    let stream = match &*doc.resolve(contents) {
+        Object::Stream(s) => s.decoded().unwrap(),
+        other => panic!("contents is not a stream: {other:?}"),
+    };
+    let text = String::from_utf8_lossy(&stream);
+    assert!(text.contains("20 -5 cm"), "{text}");
+}
+
+#[test]
+fn trim_rejects_an_amount_that_empties_the_page() {
+    let mut doc = open(fixture());
+    for (trim, message) in [
+        (Trim::FromEdge(TrimEdge::Top, 300.0), "the trim leaves the page without a size"),
+        (Trim::FromEdge(TrimEdge::Left, -1.0), "the trim or the added space must be a positive amount"),
+        (Trim::SameSize(0.0, 10.0), "the page size must be positive"),
+    ] {
+        let options = TrimShiftOptions { trim, shift: (0.0, 0.0) };
+        let err = trim_shift_pages(&mut doc, &[0], &options).unwrap_err();
+        assert_eq!(err, OrganizeError::Invalid(message.into()), "{trim:?}");
+    }
+}
+
+#[test]
+fn tiling_cuts_a_big_page_into_sheets_in_reading_order() {
+    let mut doc = open(fixture());
+    let mut options = TileOptions::new();
+    options.sheet = (210.0, 160.0);
+    let reports = tile_pages(&mut doc, &[0], &options).unwrap();
+    assert_eq!(reports[0].tiles, (2, 2));
+    // Three pages, one of them replaced by four pieces.
+    assert_eq!(walk(&doc).unwrap().len(), 6);
+    let sizes = rendered_sizes(&doc);
+    for page in 0..4 {
+        assert_eq!(sizes[page], (210.0, 160.0), "piece {page}");
+    }
+    // Reading order: the top row first, its right piece shifted left by the sheet's width.
+    let first = page_contents(&doc, 0);
+    assert!(first.contains("/R") && first.contains(" Do Q"), "{first}");
+    assert!(first.contains("0 -160 cm"), "{first}");
+    assert!(page_contents(&doc, 1).contains("-210 -160 cm"));
+    assert!(page_contents(&doc, 2).contains("0 0 cm"));
+    assert!(page_contents(&doc, 3).contains("-210 0 cm"));
+}
+
+#[test]
+fn manual_imposition_places_pages_at_their_positions_and_angles() {
+    let mut doc = open(fixture());
+    let placements = [Placement::new(2, (10.0, 20.0)), Placement { page: 0, at: (50.0, 80.0), scale: 0.5, rotation: 90.0 }];
+    let report = impose_pages(&mut doc, 2, &placements).unwrap();
+    assert_eq!(report, ImposeReport { sheet: 2, placed: 2 });
+    assert_eq!(walk(&doc).unwrap().len(), 3, "a placement adds no page");
+    let contents = page_contents(&doc, 2);
+    // The sheet's own artwork first, then each placed page where it belongs.
+    assert!(contents.starts_with("q 1 0 0 1 0 0 cm"), "{contents}");
+    assert!(contents.contains("1 0 0 1 10 20 cm"), "{contents}");
+    // A quarter turn at half size: [cos 0, sin 0.5, -sin -0.5, cos 0].
+    assert!(contents.contains("0 0.5 -0.5 0 50 80 cm"), "{contents}");
+}
+
+#[test]
+fn manual_imposition_stacks_placements_of_one_page() {
+    let mut doc = open(fixture());
+    let placements = [Placement::new(0, (0.0, 0.0)), Placement::new(0, (120.0, 0.0))];
+    let report = impose_pages(&mut doc, 2, &placements).unwrap();
+    assert_eq!(report.placed, 2);
+    let contents = page_contents(&doc, 2);
+    assert!(contents.contains("0 0 cm") && contents.contains("120 0 cm"), "{contents}");
+}
+
+#[test]
+fn manual_imposition_rejects_bad_placements() {
+    let mut doc = open(fixture());
+    assert!(impose_pages(&mut doc, 0, &[]).is_err(), "nothing to place");
+    assert!(impose_pages(&mut doc, 3, &[Placement::new(0, (0.0, 0.0))]).is_err(), "no such sheet");
+    assert!(impose_pages(&mut doc, 0, &[Placement::new(9, (0.0, 0.0))]).is_err(), "no such page");
+    assert!(impose_pages(&mut doc, 0, &[Placement { page: 0, at: (0.0, 0.0), scale: 0.0, rotation: 0.0 }]).is_err(), "a zero scale");
+}
+
+#[test]
+fn tiling_shares_the_overlap_between_neighbouring_pieces() {
+    let mut doc = open(fixture());
+    let options = TileOptions { sheet: (300.0, 200.0), overlap: 50.0 };
+    let reports = tile_pages(&mut doc, &[0], &options).unwrap();
+    // 400 wide in steps of 250 takes two sheets; 300 high in steps of 150 takes two.
+    assert_eq!(reports[0].tiles, (2, 2));
+    assert!(page_contents(&doc, 1).contains("-250 -150 cm"));
+}
+
+#[test]
+fn tiling_needs_an_overlap_smaller_than_the_sheet() {
+    let mut doc = open(fixture());
+    let options = TileOptions { sheet: (300.0, 200.0), overlap: 300.0 };
+    assert!(format!("{}", tile_pages(&mut doc, &[0], &options).unwrap_err()).contains("smaller than the sheet"));
+    let options = TileOptions { sheet: (0.0, 200.0), overlap: 0.0 };
+    assert!(format!("{}", tile_pages(&mut doc, &[0], &options).unwrap_err()).contains("positive"));
+    assert!(tile_pages(&mut doc, &[99], &TileOptions::new()).is_err());
+}
+
+/// The content stream of one page, read through the document.
+fn page_contents(doc: &Document, page: usize) -> String {
+    let obj = walk(doc).unwrap()[page].0;
+    let dict = doc.get(obj);
+    let contents = dict.as_dict().unwrap().get(b"Contents").unwrap();
+    match &*doc.resolve(contents) {
+        Object::Stream(s) => String::from_utf8_lossy(&s.decoded().unwrap()).into_owned(),
+        _ => String::new(),
+    }
+}
+
+/// Every page's rendered size, through an independent parser.
+fn rendered_sizes(doc: &Document) -> Vec<(f64, f64)> {
+    let pdf = hayro_syntax::Pdf::new(write_full(doc, &SaveOptions::default()).unwrap()).unwrap();
+    let pages = pdf.pages();
+    (0..pages.len())
+        .map(|i| {
+            let (w, h) = pages[i].render_dimensions();
+            (f64::from(w), f64::from(h))
+        })
+        .collect()
+}
+
+#[test]
+fn resize_to_a_percentage_keeps_proportions_per_page() {
+    let mut doc = open(fixture());
+    let mut options = ResizeOptions::new(0.0, 0.0);
+    options.percent = Some(50.0);
+    let reports = resize_pages(&mut doc, &[0, 1], &options).unwrap();
+    assert_eq!(reports[0].to, (200.0, 150.0));
+    assert_eq!(reports[0].scale, (0.5, 0.5));
+    assert_eq!(reports[1].to, (reports[1].from.0 * 0.5, reports[1].from.1 * 0.5));
+    options.percent = Some(0.0);
+    assert!(format!("{}", resize_pages(&mut doc, &[0], &options).unwrap_err()).contains("percentage must be positive"));
+}

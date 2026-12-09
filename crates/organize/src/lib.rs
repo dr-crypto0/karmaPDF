@@ -19,13 +19,20 @@ mod boxes;
 mod comments;
 mod dedupe;
 mod import;
+mod impose;
+mod join;
 mod labels;
 mod outline;
 mod outline_io;
 mod pdfx;
 mod prune;
+mod repeat;
+mod resize;
+mod shuffle;
 mod templates;
+mod tile;
 mod transition;
+mod trim;
 pub mod view;
 mod xmp;
 
@@ -38,14 +45,21 @@ pub use import::{
     combine_selected, combine_selected_with, combine_with, extract_pages, field_name_conflicts, import_pages, import_pages_with, import_value,
     insert_file_pages, page_as_form, reachable, split, split_ranges,
 };
+pub use impose::{ImposeReport, Placement, impose_pages};
+pub use join::{JoinReport, join_pages};
 pub use labels::{LabelRange, LabelStyle, PageLabels, number_pages, page_label_ranges, page_labels, set_page_label_ranges};
 pub use outline::{
     Bookmark, BookmarkPage, OutlineEntry, OutlineError, add_bookmark, add_bookmark_at, add_bookmark_tree, bookmark_page, bookmarks, delete_bookmark,
     move_bookmark, rename_bookmark, set_bookmark_color, set_bookmark_open, set_bookmark_page, set_bookmark_style, top_level_bookmarks,
 };
 pub use outline_io::{MAX_IMPORT_BOOKMARKS, OutlineNode, OutlineTree, import_outline, outline_tree, unmapped, view_arity};
+pub use repeat::{RepeatOptions, RepeatReport, repeat_pages};
+pub use resize::{ResizeMode, ResizeOptions, ResizeReport, ResizeRotation, resize_pages};
+pub use shuffle::{ShuffleMode, ShuffleOptions, ShuffleReport, shuffle_pages};
 pub use templates::{Template, set_template_hidden, spawn_template, templates};
+pub use tile::{TileOptions, TileReport, tile_pages};
 pub use transition::{TRANSITION_DIRECTIONS, TRANSITION_STYLES, Transition, TransitionSpec, set_transition};
+pub use trim::{Trim, TrimEdge, TrimShiftOptions, TrimShiftReport, trim_shift_pages};
 pub use view::{InitialView, displays_doc_title, initial_view, set_initial_view};
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -63,6 +77,16 @@ pub enum OrganizeError {
     Invalid(String),
     #[error("{0}")]
     Cos(#[from] pdfcraft_cos::CosError),
+}
+
+/// A page `/Resources` dictionary whose `/XObject` names `form` as `R<object number>`, the name
+/// the drawing streams of an edit use for it, so the `Do` that places the page's artwork finds it.
+pub(crate) fn form_resources(form: ObjRef) -> Dict {
+    let mut xobjects = Dict::new();
+    xobjects.set(format!("R{}", form.num).into_bytes(), Object::Ref(form));
+    let mut resources = Dict::new();
+    resources.set(b"XObject".to_vec(), Object::Dict(xobjects));
+    resources
 }
 
 const INHERITABLE: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];

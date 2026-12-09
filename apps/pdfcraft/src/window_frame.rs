@@ -1,5 +1,5 @@
 //! Keeps the custom (integrated) title bar's undecorated window truly borderless on Windows
-//! (#8845, #8793, #9040).
+//! (#8845, #8793, #9040), and keeps a maximized window off the taskbar.
 //!
 //! winit 0.30 gives an undecorated window the `WS_CAPTION | WS_BORDER` styles and hides the
 //! non-client area by spreading the client rect over it (`WM_NCCALCSIZE`). On some systems the
@@ -11,6 +11,11 @@
 //! same symptom the same way: strip `WS_CAPTION`/`WS_BORDER` and have Windows recalculate the
 //! frame. winit puts the styles back whenever it changes the window flags (maximize, restore,
 //! ...), so the guard runs every frame; once they are gone it only reads the style.
+//!
+//! Windows sizes a maximized caption-less window for the whole monitor, so it covers the taskbar.
+//! Its maximized geometry is fixed when the system maximizes it, so changing the styles then does
+//! not give the taskbar back: the guard puts such a window back on the monitor's work area
+//! (restore, then place) on the frame that sees it maximized.
 //!
 //! The Windows calls go through safe `winsafe` wrappers; the workspace forbids `unsafe`, and
 //! winsafe cannot wrap a raw handle without it, so the window is found among the UI thread's
@@ -34,6 +39,8 @@ pub(super) fn guard(window: &std::sync::Arc<winit::window::Window>) -> Option<Bo
         }
         let _ = winsafe::EnumThreadWindows(winsafe::GetCurrentThreadId(), |hwnd| {
             if hwnd.ptr() as isize == target {
+
+                keep_off_taskbar(&hwnd);
                 strip(&hwnd);
             }
             true
@@ -46,6 +53,11 @@ pub(super) fn guard(window: &std::sync::Arc<winit::window::Window>) -> Option<Bo
 /// Removes `WS_CAPTION`/`WS_BORDER` and has Windows recalculate the frame. A no-op once they are
 /// gone, so it is cheap to call every frame.
 fn strip(hwnd: &HWND) {
+    // A maximized window keeps its styles: `keep_off_taskbar` placed it, and stripping the
+    // caption of a maximized window would only make the next maximize cover the taskbar again.
+    if hwnd.IsZoomed() {
+        return;
+    }
     let style = hwnd.style();
     let without = borderless(style);
     if without.raw() == style.raw() {
@@ -58,6 +70,34 @@ fn strip(hwnd: &HWND) {
         SIZE::new(),
         co::SWP::FRAMECHANGED | co::SWP::NOMOVE | co::SWP::NOSIZE | co::SWP::NOZORDER | co::SWP::NOACTIVATE,
     );
+}
+
+/// Puts a maximized window on its monitor's work area (the part the taskbar leaves), so the
+/// taskbar stays visible. Windows maximizes a caption-less window to the whole monitor and keeps
+/// that geometry while the window stays maximized, so the window is restored and placed: it fills
+/// the work area, and the restore goes to the rectangle it had before the maximize, as usual.
+fn keep_off_taskbar(hwnd: &HWND) {
+    if !hwnd.IsZoomed() {
+        return;
+    }
+    let Ok(monitor) = hwnd.MonitorFromWindow(co::MONITOR::DEFAULTTONEAREST).GetMonitorInfo() else {
+        return;
+    };
+    let work = monitor.rcWork;
+    let (width, height) = (work.right - work.left, work.bottom - work.top);
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    if let Ok(current) = hwnd.GetWindowRect()
+        && current.left == work.left
+        && current.top == work.top
+        && current.right == work.right
+        && current.bottom == work.bottom
+    {
+        return;
+    }
+    let _ = hwnd.ShowWindow(co::SW::RESTORE);
+    let _ = hwnd.SetWindowPos(HwndPlace::None, POINT { x: work.left, y: work.top }, SIZE { cx: width, cy: height }, co::SWP::NOZORDER | co::SWP::NOACTIVATE);
 }
 
 /// `style` without the OS title bar and frame (`WS_CAPTION`, which already includes `WS_BORDER`).

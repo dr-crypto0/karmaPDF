@@ -36,6 +36,17 @@ const ORDER: [(PageOrder, &str); 5] = [
     (PageOrder::VerticalReversed, "vertical_reversed"),
     (PageOrder::CutStack, "cut_stack"),
 ];
+const ALIGN: [(print::CellAlign, &str); 9] = [
+    (print::CellAlign::TopLeft, "top_left"),
+    (print::CellAlign::Top, "top"),
+    (print::CellAlign::TopRight, "top_right"),
+    (print::CellAlign::Left, "left"),
+    (print::CellAlign::Center, "center"),
+    (print::CellAlign::Right, "right"),
+    (print::CellAlign::BottomLeft, "bottom_left"),
+    (print::CellAlign::Bottom, "bottom"),
+    (print::CellAlign::BottomRight, "bottom_right"),
+];
 const BOOKLET: [(BookletSubset, &str); 3] =
     [(BookletSubset::BothSides, "both"), (BookletSubset::FrontOnly, "front"), (BookletSubset::BackOnly, "back")];
 const BINDING: [(Binding, &str); 2] = [(Binding::Left, "left"), (Binding::Right, "right")];
@@ -386,6 +397,24 @@ fn sizing_section(d: &PrintDraft) -> PrintSection {
     params.push(multiple(choice("order", row_label(tl!("Page order:")), order, id_of(&ORDER, d.order))));
     params.push(multiple(check("border", lbl(tl!("Print page border")), d.border)));
     params.push(multiple(check("auto_rotate", lbl(tl!("Auto-rotate pages")), d.auto_rotate)));
+    params.push(multiple(number("margin", row_label(tl!("Margin:")), (0.0, 144.0), d.margin, 1.0, 0, UnitKind::Points)));
+    params.push(multiple(number("gutter", row_label(tl!("Gutter:")), (0.0, 144.0), d.gutter, 1.0, 0, UnitKind::Points)));
+    let align = options(
+        &ALIGN,
+        vec![
+            (print::CellAlign::TopLeft, lbl(tl!("Top left"))),
+            (print::CellAlign::Top, lbl(tl!("Top"))),
+            (print::CellAlign::TopRight, lbl(tl!("Top right"))),
+            (print::CellAlign::Left, lbl(tl!("Left"))),
+            (print::CellAlign::Center, lbl(tl!("Center"))),
+            (print::CellAlign::Right, lbl(tl!("Right"))),
+            (print::CellAlign::BottomLeft, lbl(tl!("Bottom left"))),
+            (print::CellAlign::Bottom, lbl(tl!("Bottom"))),
+            (print::CellAlign::BottomRight, lbl(tl!("Bottom right"))),
+        ],
+    );
+    params.push(multiple(choice("align", row_label(tl!("Align:")), align, id_of(&ALIGN, d.align))));
+    params.push(multiple(check("crop_marks", lbl(tl!("Crop marks")), d.crop_marks)));
     params.push(
         multiple(note(
             "note.cut_stack",
@@ -455,6 +484,10 @@ pub(super) fn fields_from_draft(d: &PrintDraft) -> DialogFields {
     f.set("order", id_of(&ORDER, d.order));
     f.set("border", d.border);
     f.set("auto_rotate", d.auto_rotate);
+    f.set("margin", d.margin);
+    f.set("gutter", d.gutter);
+    f.set("align", id_of(&ALIGN, d.align));
+    f.set("crop_marks", d.crop_marks);
     f.set("booklet_subset", id_of(&BOOKLET, d.booklet_subset));
     f.set("binding", id_of(&BINDING, d.binding));
     f.set("creep", d.creep);
@@ -581,6 +614,26 @@ pub(super) fn draft_from_fields(d: &mut PrintDraft, f: &DialogFields, edited: &[
         && let Some(v) = f.bool("auto_rotate")
     {
         d.auto_rotate = v;
+    }
+    if on("margin")
+        && let Some(v) = num("margin")
+    {
+        d.margin = v.clamp(0.0, 144.0);
+    }
+    if on("gutter")
+        && let Some(v) = num("gutter")
+    {
+        d.gutter = v.clamp(0.0, 144.0);
+    }
+    if on("align")
+        && let Some(v) = text("align").and_then(|t| value_of(&ALIGN, t))
+    {
+        d.align = v;
+    }
+    if on("crop_marks")
+        && let Some(v) = f.bool("crop_marks")
+    {
+        d.crop_marks = v;
     }
     if on("booklet_subset")
         && let Some(v) = text("booklet_subset").and_then(|t| value_of(&BOOKLET, t))

@@ -116,6 +116,83 @@ impl Default for Layout {
     }
 }
 
+/// Space kept clear at each edge of a sheet, in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Margins {
+    pub top: f64,
+    pub left: f64,
+    pub bottom: f64,
+    pub right: f64,
+}
+
+impl Margins {
+    /// The same margin all round.
+    pub const fn all(v: f64) -> Self {
+        Margins { top: v, left: v, bottom: v, right: v }
+    }
+
+    pub fn horizontal(self) -> f64 {
+        self.left + self.right
+    }
+
+    pub fn vertical(self) -> f64 {
+        self.top + self.bottom
+    }
+}
+
+/// Where a page sits in its n-up cell when it does not fill it (Quite Imposing's alignment).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CellAlign {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    #[default]
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl CellAlign {
+    /// Acrobat's nine alignment choices by name, for the print dialog and the automation tool.
+    pub fn parse(name: &str) -> Option<CellAlign> {
+        Some(match name {
+            "top-left" => CellAlign::TopLeft,
+            "top" => CellAlign::Top,
+            "top-right" => CellAlign::TopRight,
+            "left" => CellAlign::Left,
+            "center" | "centre" => CellAlign::Center,
+            "right" => CellAlign::Right,
+            "bottom-left" => CellAlign::BottomLeft,
+            "bottom" => CellAlign::Bottom,
+            "bottom-right" => CellAlign::BottomRight,
+            _ => return None,
+        })
+    }
+}
+
+/// How an n-up sheet is laid out around its pages: margins, gutters, alignment and trim marks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SheetStyle {
+    /// Space kept clear around the grid, in points.
+    pub margins: Margins,
+    /// Space between columns (across) and rows (down), in points.
+    pub gutter: (f64, f64),
+    /// Where a page sits in its cell when the cell is bigger than the page.
+    pub align: CellAlign,
+    /// Draw trim marks just outside each placed page, so the sheets can be cut apart.
+    pub crop_marks: bool,
+}
+
+impl Default for SheetStyle {
+    fn default() -> Self {
+        // The grid PdfCraft always drew: 18 pt around, 6 pt between cells, pages centred.
+        SheetStyle { margins: Margins::all(18.0), gutter: (6.0, 6.0), align: CellAlign::Center, crop_marks: false }
+    }
+}
+
 impl Layout {
     /// Acrobat's pages-per-sheet choices as a grid (columns × rows on a portrait sheet).
     pub fn multiple(per_sheet: usize) -> Layout {
@@ -183,6 +260,8 @@ pub struct Settings {
     /// page in `pages`, in that page's display space (points, origin at the bottom-left of the
     /// page as shown, y up), sized like a page of its own by a [`Layout::Size`] choice.
     pub area: Option<[f64; 4]>,
+    /// Margins, gutters, alignment and trim marks for the n-up grids.
+    pub sheet: SheetStyle,
 }
 
 /// How pages are rendered when printing as image.
@@ -228,6 +307,7 @@ impl Default for Settings {
             raster: None,
             crops: Vec::new(),
             area: None,
+            sheet: SheetStyle::default(),
         }
     }
 }

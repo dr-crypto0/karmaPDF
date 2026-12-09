@@ -383,7 +383,7 @@ impl PdfCraftApp {
             last_session: Default::default(),
             session_keeper: Default::default(),
             reload_changed_files: true,
-            update_check_at_start: true,
+            update_check_at_start: false,
             at_exit: None,
             #[cfg(target_os = "windows")]
             save_window_placement: None,

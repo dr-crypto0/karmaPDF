@@ -115,6 +115,13 @@ impl Automation {
                 out["rotated"] = json!(n);
                 out
             }
+            "page_resize" => self.page_resize(&a)?,
+            "page_repeat" => self.page_repeat(&a)?,
+            "page_trim" => self.page_trim(&a)?,
+            "page_tile" => self.page_tile(&a)?,
+            "page_shuffle" => self.page_shuffle(&a)?,
+            "page_join" => self.page_join(&a)?,
+            "doc_impose" => self.doc_impose(&a)?,
             "page_enhance_camera" => {
                 let page = self.page(&a)?;
                 let given = a.nums::<8>("corners")?;
@@ -1086,5 +1093,294 @@ impl Automation {
         out["not_scanned"] = json!(numbered(&report.not_scanned));
         out["skipped"] = json!(skipped);
         Ok(a11y::with_warnings(out, own.errors))
+    }
+}
+
+impl Automation {
+    /// Step and repeat: fill each page's sheet with copies of it.
+    fn page_join(&mut self, a: &Args) -> Result<Value> {
+        let first = a.int("first")?;
+        let second = a.int("second")?;
+        if first < 1 || second < 1 {
+            return Err(ToolError::InvalidArgs("first and second are 1-based page numbers".into()));
+        }
+        let (first, second) = (first as usize - 1, second as usize - 1);
+        let mut out = self.apply(a, Edit::JoinPages { first, second })?;
+        let count = self.doc(a)?.info.pages.len();
+        out["page"] = json!(first.min(second) + 1);
+        out["pages"] = json!(count);
+        Ok(out)
+    }
+
+    fn page_shuffle(&mut self, a: &Args) -> Result<Value> {
+        let mode = match a.opt_str("mode")?.unwrap_or("keep") {
+            "keep" | "" => pdfcraft_organize::ShuffleMode::Keep,
+            "odds_first" | "odds-first" | "oddsfirst" => pdfcraft_organize::ShuffleMode::OddsFirst,
+            m => return Err(ToolError::InvalidArgs(format!("unknown mode {m:?} (keep, odds_first)"))),
+        };
+        let options = pdfcraft_organize::ShuffleOptions {
+            mode,
+            reverse_evens: a.opt_bool("reverse_evens")?.unwrap_or(false),
+            upside_down: a.opt_bool("upside_down")?.unwrap_or(false),
+        };
+        if options == pdfcraft_organize::ShuffleOptions::default() {
+            return Err(ToolError::InvalidArgs("nothing to do: choose odds_first, reverse_evens or upside_down".into()));
+        }
+        let pages = self.doc(a)?.info.pages.len();
+        let mut out = self.apply(a, Edit::ShufflePages { options })?;
+        out["pages"] = json!(pages);
+        out["even"] = json!(pages / 2);
+        out["reordered"] = json!(mode == pdfcraft_organize::ShuffleMode::OddsFirst);
+        Ok(out)
+    }
+
+    fn page_repeat(&mut self, a: &Args) -> Result<Value> {
+        let units = a.opt_str("units")?.unwrap_or("pt");
+        let factor = match units {
+            "pt" | "points" => 1.0,
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" | "inch" => 72.0,
+            u => return Err(ToolError::InvalidArgs(format!("unknown units {u:?} (pt, mm, cm, in)"))),
+        };
+        let columns = match a.opt_int("columns")? {
+            Some(n) if n > 0 => usize::try_from(n).map_err(|_| ToolError::InvalidArgs("columns is too large".into()))?,
+            Some(_) => return Err(ToolError::InvalidArgs("columns must be at least 1".into())),
+            None => 2,
+        };
+        let rows = match a.opt_int("rows")? {
+            Some(n) if n > 0 => usize::try_from(n).map_err(|_| ToolError::InvalidArgs("rows is too large".into()))?,
+            Some(_) => return Err(ToolError::InvalidArgs("rows must be at least 1".into())),
+            None => 2,
+        };
+        let mut options = pdfcraft_organize::RepeatOptions::new(columns, rows);
+        let width = a.opt_num("sheet_width")?;
+        let height = a.opt_num("sheet_height")?;
+        if let Some(w) = width {
+            options.sheet.0 = w * factor;
+        }
+        if let Some(h) = height {
+            options.sheet.1 = h * factor;
+        }
+        let gap = a.opt_num("gap")?;
+        if let Some(gap_x) = a.opt_num("gap_x")?.or(gap) {
+            options.gap.0 = gap_x * factor;
+        }
+        if let Some(gap_y) = a.opt_num("gap_y")?.or(gap) {
+            options.gap.1 = gap_y * factor;
+        }
+        if let Some(margin) = a.opt_num("margin")? {
+            if margin < 0.0 {
+                return Err(ToolError::InvalidArgs("margin must be zero or more".into()));
+            }
+            options.margin = margin * factor;
+        }
+        if let Some(center) = a.opt_bool("center")? {
+            options.center = center;
+        }
+        if let Some(crop) = a.opt_bool("crop")? {
+            options.crop = crop;
+        }
+        if let Some(marks) = a.opt_bool("marks")? {
+            options.marks = marks;
+        }
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let n = pages.len();
+        let mut out = self.apply(a, Edit::RepeatPages { pages, options })?;
+        out["repeated"] = json!(n);
+        out["copies"] = json!(columns * rows);
+        Ok(out)
+    }
+}
+
+impl Automation {
+    /// Adjust page sizes: scale, pad or crop each page onto the target size.
+    fn page_resize(&mut self, a: &Args) -> Result<Value> {
+        let units = a.opt_str("units")?.unwrap_or("pt");
+        let factor = match units {
+            "pt" | "points" => 1.0,
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" | "inch" => 72.0,
+            u => return Err(ToolError::InvalidArgs(format!("unknown units {u:?} (pt, mm, cm, in)"))),
+        };
+        let percent = a.opt_num("percentage")?;
+        let (width, height) = match (percent, a.opt_num("width")?, a.opt_num("height")?) {
+            (Some(_), _, _) => (595.276, 841.89),
+            (None, Some(width), Some(height)) => (width * factor, height * factor),
+            _ => return Err(ToolError::InvalidArgs("provide width and height, or a percentage".into())),
+        };
+        let mode = match a.opt_str("mode")?.unwrap_or("anamorphic") {
+            "anamorphic" => pdfcraft_organize::ResizeMode::Anamorphic,
+            "proportional" => pdfcraft_organize::ResizeMode::Proportional,
+            "none" => pdfcraft_organize::ResizeMode::NoScale,
+            m => return Err(ToolError::InvalidArgs(format!("unknown mode {m:?} (anamorphic, proportional, none)"))),
+        };
+        let rotation = match a.opt_str("rotate")?.unwrap_or("never") {
+            "never" => pdfcraft_organize::ResizeRotation::Never,
+            "clockwise" => pdfcraft_organize::ResizeRotation::Clockwise,
+            "counterclockwise" => pdfcraft_organize::ResizeRotation::CounterClockwise,
+            r => return Err(ToolError::InvalidArgs(format!("unknown rotate {r:?} (never, clockwise, counterclockwise)"))),
+        };
+        let mut options = pdfcraft_organize::ResizeOptions::new(width, height);
+        options.percent = percent;
+        options.mode = mode;
+        options.rotation = rotation;
+        if let Some(enlarge) = a.opt_bool("enlarge")? {
+            options.enlarge = enlarge;
+        }
+        if let Some(shrink) = a.opt_bool("shrink")? {
+            options.shrink = shrink;
+        }
+        if let Some(verify) = a.opt_bool("verify")? {
+            options.verify = verify;
+        }
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let n = pages.len();
+        let mut out = self.apply(a, Edit::ResizePages { pages, options })?;
+        out["resized"] = json!(n);
+        out["width"] = json!((width * 1000.0).round() / 1000.0);
+        out["height"] = json!((height * 1000.0).round() / 1000.0);
+        if let Some(percent) = percent {
+            out["percentage"] = json!(percent);
+        }
+        Ok(out)
+    }
+    fn page_trim(&mut self, a: &Args) -> Result<Value> {
+        let units = a.opt_str("units")?.unwrap_or("pt");
+        let factor = match units {
+            "pt" | "points" => 1.0,
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" | "inch" => 72.0,
+            u => return Err(ToolError::InvalidArgs(format!("unknown units {u:?} (pt, mm, cm, in)"))),
+        };
+        let edge = match a.opt_str("edge")? {
+            None => None,
+            Some(edge) => Some(match edge {
+                "left" => pdfcraft_organize::TrimEdge::Left,
+                "right" => pdfcraft_organize::TrimEdge::Right,
+                "top" => pdfcraft_organize::TrimEdge::Top,
+                "bottom" => pdfcraft_organize::TrimEdge::Bottom,
+                e => return Err(ToolError::InvalidArgs(format!("unknown edge {e:?} (left, right, top, bottom)"))),
+            }),
+        };
+        let trim = a.opt_num("trim")?;
+        let add = a.opt_num("add")?;
+        let width = a.opt_num("width")?;
+        let height = a.opt_num("height")?;
+        let shift = (a.opt_num("shift_x")?.unwrap_or(0.0) * factor, a.opt_num("shift_y")?.unwrap_or(0.0) * factor);
+        let sized = width.is_some() || height.is_some();
+        let choices = usize::from(trim.is_some()) + usize::from(add.is_some()) + usize::from(sized);
+        if choices > 1 {
+            return Err(ToolError::InvalidArgs("choose one of trim, add, or width with height".into()));
+        }
+        let choice = if let Some(amount) = trim {
+            let Some(edge) = edge else { return Err(ToolError::InvalidArgs("trim needs an edge".into())) };
+            pdfcraft_organize::Trim::FromEdge(edge, amount * factor)
+        } else if let Some(amount) = add {
+            let Some(edge) = edge else { return Err(ToolError::InvalidArgs("add needs an edge".into())) };
+            pdfcraft_organize::Trim::Around(edge, amount * factor)
+        } else if let (Some(w), Some(h)) = (width, height) {
+            pdfcraft_organize::Trim::SameSize(w * factor, h * factor)
+        } else if sized {
+            return Err(ToolError::InvalidArgs("width and height go together".into()));
+        } else {
+            pdfcraft_organize::Trim::None
+        };
+        if matches!(choice, pdfcraft_organize::Trim::None) && shift == (0.0, 0.0) {
+            return Err(ToolError::InvalidArgs("nothing to do: choose trim, add, width with height, or a shift".into()));
+        }
+        let options = pdfcraft_organize::TrimShiftOptions { trim: choice, shift };
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let n = pages.len();
+        let mut out = self.apply(a, Edit::TrimShiftPages { pages, options })?;
+        out["trimmed"] = json!(n);
+        Ok(out)
+    }
+    fn doc_impose(&mut self, a: &Args) -> Result<Value> {
+        let units = a.opt_str("units")?.unwrap_or("pt");
+        let factor = match units {
+            "pt" | "points" => 1.0,
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" | "inch" => 72.0,
+            u => return Err(ToolError::InvalidArgs(format!("unknown units {u:?} (pt, mm, cm, in)"))),
+        };
+        let sheet = a.int("sheet")?;
+        if sheet < 1 {
+            return Err(ToolError::InvalidArgs("sheet must be 1 or more".into()));
+        }
+        let Some(value) = a.get("placements") else { return Err(Args::missing("placements")) };
+        let arr = value.as_array().ok_or_else(|| ToolError::InvalidArgs("placements must be an array of objects".into()))?;
+        let mut placements = Vec::with_capacity(arr.len());
+        for item in arr {
+            let one = Args(item);
+            let page = one.int("page")?;
+            if page < 1 {
+                return Err(ToolError::InvalidArgs("page must be 1 or more".into()));
+            }
+            let mut placement = pdfcraft_organize::Placement::new(
+                usize::try_from(page - 1).map_err(|_| ToolError::InvalidArgs("page must be 1 or more".into()))?,
+                (one.opt_num("x")?.unwrap_or(0.0) * factor, one.opt_num("y")?.unwrap_or(0.0) * factor),
+            );
+            if let Some(scale) = one.opt_num("scale")? {
+                placement.scale = scale;
+            }
+            if let Some(rotation) = one.opt_num("rotation")? {
+                placement.rotation = rotation;
+            }
+            placements.push(placement);
+        }
+        let mut out = self.apply(
+            a,
+            Edit::ImposePages {
+                sheet: usize::try_from(sheet - 1).map_err(|_| ToolError::InvalidArgs("sheet must be 1 or more".into()))?,
+                placements,
+            },
+        )?;
+        out["sheet"] = json!(sheet);
+        Ok(out)
+    }
+    fn page_tile(&mut self, a: &Args) -> Result<Value> {
+        let units = a.opt_str("units")?.unwrap_or("pt");
+        let factor = match units {
+            "pt" | "points" => 1.0,
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" | "inch" => 72.0,
+            u => return Err(ToolError::InvalidArgs(format!("unknown units {u:?} (pt, mm, cm, in)"))),
+        };
+        let mut options = pdfcraft_organize::TileOptions::new();
+        if let Some(width) = a.opt_num("sheet_width")? {
+            options.sheet.0 = width * factor;
+        }
+        if let Some(height) = a.opt_num("sheet_height")? {
+            options.sheet.1 = height * factor;
+        }
+        if let Some(overlap) = a.opt_num("overlap")? {
+            options.overlap = overlap * factor;
+        }
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let n = pages.len();
+        let mut out = self.apply(a, Edit::TilePages { pages, options })?;
+        out["tiled"] = json!(n);
+        Ok(out)
     }
 }

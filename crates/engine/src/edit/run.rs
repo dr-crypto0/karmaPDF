@@ -10,6 +10,13 @@ use pdfcraft_content::Matrix;
 pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Result<(), EditError> {
     match edit {
         Edit::RotatePages { .. }
+        | Edit::ResizePages { .. }
+        | Edit::RepeatPages { .. }
+        | Edit::ShufflePages { .. }
+        | Edit::TrimShiftPages { .. }
+        | Edit::TilePages { .. }
+        | Edit::ImposePages { .. }
+        | Edit::JoinPages { .. }
         | Edit::DeletePages { .. }
         | Edit::MovePages { .. }
         | Edit::ReversePages { .. }
@@ -564,6 +571,27 @@ fn invalidate_form_script_snapshot(cx: &mut EditCtx) {
 pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut EditCtx) -> Result<(), EditError> {
     match edit {
         Edit::RotatePages { pages, degrees } => pdfcraft_organize::rotate_pages(doc, pages, *degrees)?,
+        Edit::ResizePages { pages, options } => {
+            pdfcraft_organize::resize_pages(doc, pages, options)?;
+        }
+        Edit::JoinPages { first, second } => {
+            pdfcraft_organize::join_pages(doc, *first, *second)?;
+        }
+        Edit::ShufflePages { options } => {
+            pdfcraft_organize::shuffle_pages(doc, options)?;
+        }
+        Edit::RepeatPages { pages, options } => {
+            pdfcraft_organize::repeat_pages(doc, pages, options)?;
+        }
+        Edit::TrimShiftPages { pages, options } => {
+            pdfcraft_organize::trim_shift_pages(doc, pages, options)?;
+        }
+        Edit::TilePages { pages, options } => {
+            pdfcraft_organize::tile_pages(doc, pages, options)?;
+        }
+        Edit::ImposePages { sheet, placements } => {
+            pdfcraft_organize::impose_pages(doc, *sheet, placements)?;
+        }
         Edit::DeletePages { pages } => pdfcraft_organize::delete_pages(doc, pages)?,
         Edit::MovePages { pages, to } => pdfcraft_organize::move_pages(doc, pages, *to)?,
         Edit::ReversePages { pages } => pdfcraft_organize::reverse_pages(doc, pages)?,

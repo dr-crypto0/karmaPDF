@@ -12,6 +12,9 @@
 //!   `--automation-write-root`) holds a read folder and a write folder, each left out meaning no
 //!   access of its kind.
 
+// The tool schemas are long `json!` literals; the default macro recursion limit is too small for
+// the largest of them (doc_print), as serde_json's own documentation notes.
+#![recursion_limit = "256"]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod a11y;

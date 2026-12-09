@@ -142,29 +142,21 @@ fn run_until_asked(h: &mut Harness<'static, PdfCraftApp>, calls: &AtomicUsize, t
 }
 
 /// Whether the settings the app would save have the check at start on; an app that saved no value
-/// has the default, which is on.
+/// has the default, which is off in this build.
 fn check_at_start_saved(app: &PdfCraftApp) -> bool {
-    app.settings_snapshot().layout.update_check_at_start.unwrap_or(true)
+    app.settings_snapshot().layout.update_check_at_start.unwrap_or(false)
 }
 
 #[test]
-fn the_preference_keeps_the_check_at_start_from_reaching_the_network() {
+fn a_fixed_build_does_not_check_for_updates_at_start() {
     let calls = Arc::new(AtomicUsize::new(0));
-    assert!(check_at_start_saved(&app_asking(counting_source(&calls))), "on by default");
+    assert!(!check_at_start_saved(&app_asking(counting_source(&calls))), "off by default");
 
-    // The same start with the preference left on does ask, so a count of none below means
-    // the preference held the check back and not that it hadn't run yet.
-    let (mut h, calls) = started_with("{}");
-    run_until_asked(&mut h, &calls, std::time::Duration::from_secs(30));
-    assert_eq!(calls.load(SeqCst), 1, "on, the app asks at start");
-
-    let (mut h, calls) = started_with(r#"{"update_check_at_start": false}"#);
+    // The preference is kept in settings but does not start a check in this build: an update
+    // would replace the page tools added here, and its prompt must not open over a job.
+    let (mut h, calls) = started_with(r#"{"update_check_at_start": true}"#);
     run_until_asked(&mut h, &calls, std::time::Duration::from_millis(500));
-    assert_eq!(calls.load(SeqCst), 0, "nothing is asked at start");
-
-    let mut restarted = app_asking(source(Ok(None)));
-    restarted.apply_settings(&h.state().settings_snapshot());
-    assert!(!check_at_start_saved(&restarted), "the choice is kept");
+    assert_eq!(calls.load(SeqCst), 0, "nothing is asked at start, whatever the preference says");
 
     // Help ▸ Check for updates still asks.
     assert!(h.execute("help.check_updates"));
@@ -174,11 +166,11 @@ fn the_preference_keeps_the_check_at_start_from_reaching_the_network() {
 }
 
 #[test]
-fn settings_from_the_old_opt_in_leave_the_check_at_start_on() {
+fn settings_from_the_old_opt_in_leave_the_check_at_start_off() {
     let mut app = app_asking(source(Ok(None)));
     app.apply_settings(&import_json(r#"{"check_updates_at_start": false}"#).0);
-    assert!(check_at_start_saved(&app), "a key of the removed option decides nothing");
-    assert_ne!(app.settings_snapshot().layout.update_check_at_start, Some(false));
+    assert!(!check_at_start_saved(&app), "a key of the removed option decides nothing");
+    assert_ne!(app.settings_snapshot().layout.update_check_at_start, Some(true));
 }
 
 /// An app with an unsaved change to a form in a new temporary folder, which Save writes without

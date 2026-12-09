@@ -595,3 +595,253 @@ fn replace_all_reports_a_page_whose_text_cannot_be_read() {
     assert_eq!((r["replaced"].clone(), r["changed"].clone(), r["skipped_by"]["refused"].clone()), (json!(0), json!(false), json!(1)), "{r}");
     assert!(r["refusals"][0].as_str().unwrap().starts_with("page 2:"), "{r}");
 }
+
+#[test]
+fn page_resize_scales_every_page_to_millimetres_and_undoes() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let before = a.session.get(doc).unwrap().info.pages[0].crop;
+    let out = json(&mut a, "page_resize", json!({ "doc": doc.0, "width": 210, "height": 297, "units": "mm" }));
+    assert_eq!(out["resized"], json!(2));
+    assert!((out["width"].as_f64().unwrap() - 595.276).abs() < 0.001, "{out}");
+    let pages = a.session.get(doc).unwrap().info.pages.clone();
+    for page in &pages {
+        let (w, h) = (page.crop[2] - page.crop[0], page.crop[3] - page.crop[1]);
+        assert!((w - 595.2756).abs() < 0.01, "{w}");
+        assert!((h - 841.8898).abs() < 0.01, "{h}");
+    }
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    let after = a.session.get(doc).unwrap().info.pages[0].crop;
+    assert_eq!(after, before);
+}
+
+#[test]
+fn page_resize_verify_names_pages_of_another_size_and_checks_units() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let err = a.call("page_resize", &json!({ "doc": doc.0, "width": 100, "height": 100, "verify": true })).unwrap_err();
+    assert!(err.to_string().contains("not the target size"), "{err}");
+    let err = a.call("page_resize", &json!({ "doc": doc.0, "width": 1, "height": 1, "units": "furlong" })).unwrap_err();
+    assert!(err.to_string().contains("unknown units"), "{err}");
+    let err = a.call("page_resize", &json!({ "doc": doc.0, "width": 0, "height": 1 })).unwrap_err();
+    assert!(err.to_string().contains("positive"), "{err}");
+}
+
+#[test]
+fn page_repeat_fills_a_sheet_with_copies_and_undoes() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let before = a.session.get(doc).unwrap().info.pages[0].crop;
+    let out = json(&mut a, "page_repeat", json!({ "doc": doc.0, "columns": 2, "rows": 2, "sheet_width": 500, "sheet_height": 700 }));
+    assert_eq!(out["repeated"], json!(2));
+    assert_eq!(out["copies"], json!(4));
+    let pages = a.session.get(doc).unwrap().info.pages.clone();
+    for page in &pages {
+        let (w, h) = (page.crop[2] - page.crop[0], page.crop[3] - page.crop[1]);
+        assert!((w - 500.0).abs() < 0.01, "{w}");
+        assert!((h - 700.0).abs() < 0.01, "{h}");
+    }
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    let after = a.session.get(doc).unwrap().info.pages[0].crop;
+    assert_eq!(after, before);
+}
+
+#[test]
+fn page_repeat_rejects_no_copies() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 1);
+    let err = a.call("page_repeat", &json!({ "doc": doc.0, "columns": 0 })).unwrap_err();
+    assert!(err.to_string().contains("at least 1"), "{err}");
+}
+
+fn page_texts(a: &mut Automation, doc: DocId) -> Vec<String> {
+    let out = json(a, "text_extract", json!({ "doc": doc.0 }));
+    out["pages"].as_array().unwrap().iter().map(|p| p["text"].as_str().unwrap().trim().to_owned()).collect()
+}
+
+#[test]
+fn page_shuffle_moves_the_odds_before_the_evens_and_undoes() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 4);
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2", "Page 3", "Page 4"]);
+    let out = json(&mut a, "page_shuffle", json!({ "doc": doc.0, "mode": "odds_first" }));
+    assert_eq!(out["reordered"], json!(true));
+    assert_eq!(out["pages"], json!(4));
+    assert_eq!(out["even"], json!(2));
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 3", "Page 2", "Page 4"]);
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2", "Page 3", "Page 4"]);
+}
+
+#[test]
+fn page_shuffle_turns_the_even_pages_upside_down_without_reordering() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 4);
+    let rotations = |a: &Automation| -> Vec<u16> { a.session.get(doc).unwrap().info.pages.iter().map(|p| p.rotation).collect() };
+    let before = rotations(&a);
+    let out = json(&mut a, "page_shuffle", json!({ "doc": doc.0, "upside_down": true }));
+    assert_eq!(out["reordered"], json!(false));
+    let after = rotations(&a);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[1], (before[1] + 180) % 360);
+    assert_eq!(after[2], before[2]);
+    assert_eq!(after[3], (before[3] + 180) % 360);
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2", "Page 3", "Page 4"]);
+}
+
+#[test]
+fn page_shuffle_rejects_nothing_to_do() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let err = a.call("page_shuffle", &json!({ "doc": doc.0 })).unwrap_err();
+    assert!(err.to_string().contains("nothing to do"), "{err}");
+}
+
+#[test]
+fn page_join_puts_two_pages_side_by_side_and_undoes() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let out = json(&mut a, "page_join", json!({ "doc": doc.0, "first": 1, "second": 2 }));
+    assert_eq!(out["page"], json!(1));
+    assert_eq!(out["pages"], json!(1));
+    let info = a.session.get(doc).unwrap();
+    assert_eq!(info.info.pages.len(), 1);
+    assert!((info.info.pages[0].width - 400.0).abs() < 0.01, "{:?}", info.info.pages[0].width);
+    assert!((info.info.pages[0].height - 300.0).abs() < 0.01);
+    let text = page_texts(&mut a, doc);
+    assert!(text[0].contains("Page 1") && text[0].contains("Page 2"), "{text:?}");
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    assert_eq!(a.session.get(doc).unwrap().info.pages.len(), 2);
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2"]);
+}
+
+#[test]
+fn page_join_rejects_the_same_page_twice() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let err = a.call("page_join", &json!({ "doc": doc.0, "first": 1, "second": 1 })).unwrap_err();
+    assert!(err.to_string().contains("itself"), "{err}");
+}
+
+#[test]
+fn page_trim_crops_an_edge_and_undoes() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let out = json(&mut a, "page_trim", json!({ "doc": doc.0, "edge": "left", "trim": 20 }));
+    assert_eq!(out["trimmed"], json!(2));
+    let info = a.session.get(doc).unwrap();
+    assert!((info.info.pages[0].width - 200.0).abs() > 0.01, "the pages were not cropped: {:?}", info.info.pages[0].width);
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2"]);
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    let info = a.session.get(doc).unwrap();
+    assert!((info.info.pages[0].width - 200.0).abs() < 0.01);
+}
+
+#[test]
+fn page_trim_puts_the_pages_on_one_size() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    json(&mut a, "page_trim", json!({ "doc": doc.0, "width": 100, "height": 400, "units": "mm" }));
+    let info = a.session.get(doc).unwrap();
+    let mm = 72.0 / 25.4;
+    assert!((info.info.pages[0].width - 100.0 * mm).abs() < 0.01, "{:?}", info.info.pages[0].width);
+    assert!((info.info.pages[1].height - 400.0 * mm).abs() < 0.01);
+}
+
+#[test]
+fn page_trim_shifts_the_contents_without_resizing() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let before = a.session.get(doc).unwrap().info.pages[0].clone();
+    let out = json(&mut a, "page_trim", json!({ "doc": doc.0, "shift_x": 10, "shift_y": -5 }));
+    assert_eq!(out["trimmed"], json!(2));
+    let after = a.session.get(doc).unwrap().info.pages[0].clone();
+    assert!((after.width - before.width).abs() < 0.01);
+    assert!((after.height - before.height).abs() < 0.01);
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2"]);
+}
+
+#[test]
+fn page_trim_rejects_contradictory_or_empty_choices() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    for (args, message) in [
+        (json!({ "doc": doc.0, "edge": "left", "trim": 10, "add": 10 }), "choose one of"),
+        (json!({ "doc": doc.0 }), "nothing to do"),
+        (json!({ "doc": doc.0, "trim": 10 }), "trim needs an edge"),
+        (json!({ "doc": doc.0, "width": 100 }), "width and height go together"),
+        (json!({ "doc": doc.0, "edge": "middle", "trim": 10 }), "unknown edge"),
+    ] {
+        let err = a.call("page_trim", &args).unwrap_err();
+        assert!(err.to_string().contains(message), "{args}: {err}");
+    }
+}
+
+#[test]
+fn page_resize_keeps_the_artwork_drawable() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    json(&mut a, "page_resize", json!({ "doc": doc.0, "width": 300, "height": 400 }));
+    // The page is redrawn as a Form XObject; its text must still be found, so the form is reachable.
+    assert_eq!(page_texts(&mut a, doc), ["Page 1", "Page 2"]);
+}
+
+#[test]
+fn page_tile_cuts_a_page_into_sheets_in_millimetres() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let out = json(&mut a, "page_tile", json!({ "doc": doc.0, "pages": [1], "sheet_width": 100, "sheet_height": 100, "units": "mm" }));
+    assert_eq!(out["tiled"], 1);
+    // The synthetic page is 200 × 300 pt: 100 mm holds it across once and down twice, so two pieces replace it.
+    let info = json(&mut a, "doc_info", json!({ "doc": doc.0 }));
+    assert_eq!(info["pages"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn doc_impose_places_pages_on_one_sheet_without_adding_pages() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 3);
+    let out = json(
+        &mut a,
+        "doc_impose",
+        json!({ "doc": doc.0, "sheet": 3, "units": "mm", "placements": [
+            { "page": 1, "x": 10, "y": 20 },
+            { "page": 2, "x": 50, "y": 60, "scale": 0.5, "rotation": 180 },
+        ]}),
+    );
+    assert_eq!(out["sheet"], 3);
+    let info = json(&mut a, "doc_info", json!({ "doc": doc.0 }));
+    assert_eq!(info["pages"].as_array().unwrap().len(), 3, "a placement adds no page");
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+}
+
+#[test]
+fn doc_impose_rejects_a_scale_of_zero() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let error = a.call("doc_impose", &json!({ "doc": doc.0, "sheet": 1, "placements": [{ "page": 1, "scale": 0 }] })).unwrap_err();
+    assert!(error.to_string().contains("scale"), "{error}");
+}
+
+#[test]
+fn page_tile_rejects_an_overlap_as_large_as_the_sheet() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let error = a.call("page_tile", &json!({ "doc": doc.0, "sheet_width": 100, "sheet_height": 100, "overlap": 100, "units": "mm" })).unwrap_err();
+    assert!(error.to_string().contains("overlap"), "{error}");
+}
+
+#[test]
+fn page_resize_to_a_percentage_scales_each_page_by_its_own_size() {
+    let mut a = Automation::new();
+    let doc = search_document(&mut a, 2);
+    let out = json(&mut a, "page_resize", json!({ "doc": doc.0, "percentage": 150 }));
+    assert_eq!(out["percentage"], 150.0);
+    let info = json(&mut a, "doc_info", json!({ "doc": doc.0 }));
+    let pages = info["pages"].as_array().unwrap();
+    // The synthetic pages are 200 × 300 pt, so 150% makes them 300 × 450.
+    assert_eq!(pages[0]["width"], 300.0);
+    assert_eq!(pages[0]["height"], 450.0);
+    json(&mut a, "edit_undo", json!({ "doc": doc.0 }));
+    assert_eq!(json(&mut a, "doc_info", json!({ "doc": doc.0 }))["pages"][0]["width"], 200.0);
+}

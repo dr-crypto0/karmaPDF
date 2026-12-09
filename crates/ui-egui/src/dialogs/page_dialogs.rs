@@ -10,13 +10,16 @@ use craft::ui::contract::{Bind, Entry, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogResult, dialog_id};
 use craft::ui::display::Text;
 use craft::ui::layout_components::Stack;
-use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamResult};
+use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, NumberUnit, Param, ParamDialog, ParamKind, ParamResult};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Label;
 use craft::ui::runtime::memory::SaveKey;
 use pdfcraft_engine::{Edit, LabelStyle, PageOrientation, PageParity};
+use pdfcraft_organize::{ResizeMode, ResizeOptions, ResizeRotation};
 
+use crate::dialogs::pageboxes::{unit_id, unit_kind};
 use crate::i18n::fmt;
+use crate::units::Unit;
 use crate::workflows::files::{ExtractOptions, PickTarget, SplitPlan, pages_to_extract, strip_pdf};
 use crate::{PdfCraftApp, dialogs};
 
@@ -25,6 +28,12 @@ const EXTRACT: &str = "page.extract";
 const ROTATE: &str = "page.rotate_dialog";
 const NUMBER: &str = "page.number";
 const REPLACE: &str = "page.replace";
+const RESIZE: &str = "page.resize_dialog";
+const REPEAT: &str = "page.repeat_dialog";
+const SHUFFLE: &str = "page.shuffle_dialog";
+const JOIN: &str = "page.join_dialog";
+const TRIM: &str = "page.trim_dialog";
+const TILE: &str = "page.tile_dialog";
 
 /// `(id, label)` options of a radio or choice row.
 fn options(items: &[(&str, &str)]) -> Vec<(String, Label)> {
@@ -219,7 +228,291 @@ fn rotate_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize)
         .values(Bind::bound(fields))
 }
 
+/// The named target sizes of the Adjust Page Sizes dialog, in points: id, width, height.
+const RESIZE_PRESETS: [(&str, f64, f64); 8] = [
+    ("a4", 595.276, 841.89),
+    ("a3", 841.89, 1190.551),
+    ("a5", 419.528, 595.276),
+    ("letter", 612.0, 792.0),
+    ("legal", 612.0, 1008.0),
+    ("tabloid", 792.0, 1224.0),
+    // 44.83 × 33 cm and 48.7 × 33 cm, the custom sizes production asks for most.
+    ("press44", 1270.791, 935.433),
+    ("press49", 1380.472, 935.433),
+];
+
+/// The target size the dialog's rows ask for, in points: a named size, or the width and height rows when Custom.
+fn resize_target(fields: &DialogFields) -> (f64, f64) {
+    let chosen = fields.text("size").unwrap_or("custom");
+    if let Some((_, w, h)) = RESIZE_PRESETS.iter().find(|(id, ..)| *id == chosen) {
+        return (*w, *h);
+    }
+    (fields.number("width").unwrap_or(595.276), fields.number("height").unwrap_or(841.89))
+}
+
+/// The resize mode a Mode choice names.
+fn resize_mode_of(fields: &DialogFields) -> ResizeMode {
+    match fields.text("mode") {
+        Some("proportional") => ResizeMode::Proportional,
+        Some("none") => ResizeMode::NoScale,
+        _ => ResizeMode::Anamorphic,
+    }
+}
+
+/// The rotation a Rotation choice names.
+fn resize_rotation_of(fields: &DialogFields) -> ResizeRotation {
+    match fields.text("rotation") {
+        Some("clockwise") => ResizeRotation::Clockwise,
+        Some("counterclockwise") => ResizeRotation::CounterClockwise,
+        _ => ResizeRotation::Never,
+    }
+}
+
+fn resize_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize) -> ParamDialog<'b> {
+    let valid = PageRangeOptions::value(fields, "pages").is_some();
+    let units: Vec<NumberUnit> = Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect();
+    let unit_choices = Unit::ALL.iter().map(|u| (unit_id(*u).to_string(), Label::from(u.label().to_string()))).collect();
+    let sizes = options(&[
+        ("percent", tl!("A fixed percentage")),
+        ("custom", tl!("Custom size")),
+        ("a4", tl!("A4 (21 × 29.7 cm)")),
+        ("a3", tl!("A3 (29.7 × 42 cm)")),
+        ("a5", tl!("A5 (14.8 × 21 cm)")),
+        ("letter", tl!("Letter (8.5 × 11 in)")),
+        ("legal", tl!("Legal (8.5 × 14 in)")),
+        ("tabloid", tl!("Tabloid (11 × 17 in)")),
+        ("press44", tl!("44.83 × 33 cm")),
+        ("press49", tl!("48.7 × 33 cm")),
+    ]);
+    let params = vec![
+        Param::new("size", tl!("Page size:"), ParamKind::choice(sizes, Some("custom".into()))),
+        Param::new("unit", tl!("Units:"), ParamKind::choice(unit_choices, Some(unit_id(Unit::Millimetres).to_string()))),
+        Param::number_in_units("width", tl!("Width:"), 595.276, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("size", ["custom"]),
+        Param::number_in_units("height", tl!("Height:"), 841.89, 0.5, 2, "unit", units)
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("size", ["custom"]),
+        Param::new("percentage", tl!("Scale:"), ParamKind::int(Some(1), Some(1000), 100)).enabled_when_in("size", ["percent"]),
+        Param::new(
+            "mode",
+            tl!("Resize:"),
+            ParamKind::radio(
+                options(&[
+                    ("anamorphic", tl!("Stretch the page over the new size, width and height apart")),
+                    ("proportional", tl!("Keep the page's proportions")),
+                    ("none", tl!("Do not scale the page")),
+                ]),
+                Some("anamorphic".into()),
+            ),
+        ),
+        Param::new(
+            "rotation",
+            tl!("Rotation:"),
+            ParamKind::choice(
+                options(&[
+                    ("never", tl!("Never")),
+                    ("clockwise", tl!("Clockwise 90 degrees")),
+                    ("counterclockwise", tl!("Counterclockwise 90 degrees")),
+                ]),
+                Some("never".into()),
+            ),
+        ),
+        Param::new("enlarge", tl!("Enlarge pages that are smaller"), ParamKind::bool(true)),
+        Param::new("shrink", tl!("Shrink pages that are larger"), ParamKind::bool(true)),
+        Param::new("verify", tl!("Verify the resulting size"), ParamKind::bool(false)),
+        PageRangeOptions::param("pages", tl!("Pages:"), count, current, PageRangeChoices::SelectedFromTo),
+    ];
+    ParamDialog::new(RESIZE, tl!("Adjust Page Sizes"), params)
+        .caption_column(true)
+        .ok_enabled(valid)
+        .remember(SaveKey::new("pdfcraft.page_resize"))
+        .values(Bind::bound(fields))
+}
+
+/// The sheet size the Step and repeat dialog asks for, in points: a named size, or the width and height rows.
+fn repeat_sheet(fields: &DialogFields) -> (f64, f64) {
+    let chosen = fields.text("sheet").unwrap_or("custom");
+    if let Some((_, w, h)) = RESIZE_PRESETS.iter().find(|(id, ..)| *id == chosen) {
+        return (*w, *h);
+    }
+    (fields.number("sheet_width").unwrap_or(595.276), fields.number("sheet_height").unwrap_or(841.89))
+}
+
+fn repeat_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize) -> ParamDialog<'b> {
+    let valid = PageRangeOptions::value(fields, "pages").is_some();
+    let units: Vec<NumberUnit> = Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect();
+    let unit_choices = Unit::ALL.iter().map(|u| (unit_id(*u).to_string(), Label::from(u.label().to_string()))).collect();
+    let sheets = options(&[
+        ("custom", tl!("Custom sheet")),
+        ("a4", tl!("A4 (21 × 29.7 cm)")),
+        ("a3", tl!("A3 (29.7 × 42 cm)")),
+        ("a5", tl!("A5 (14.8 × 21 cm)")),
+        ("letter", tl!("Letter (8.5 × 11 in)")),
+        ("legal", tl!("Legal (8.5 × 14 in)")),
+        ("tabloid", tl!("Tabloid (11 × 17 in)")),
+        ("press44", tl!("44.83 × 33 cm")),
+        ("press49", tl!("48.7 × 33 cm")),
+    ]);
+    let params = vec![
+        Param::new("sheet", tl!("Sheet:"), ParamKind::choice(sheets, Some("custom".into()))),
+        Param::new("unit", tl!("Units:"), ParamKind::choice(unit_choices, Some(unit_id(Unit::Millimetres).to_string()))),
+        Param::number_in_units("sheet_width", tl!("Width:"), 595.276, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("sheet", ["custom"]),
+        Param::number_in_units("sheet_height", tl!("Height:"), 841.89, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("sheet", ["custom"]),
+        Param::new("columns", tl!("Copies across:"), ParamKind::int(Some(1), Some(50), 2)),
+        Param::new("rows", tl!("Copies down:"), ParamKind::int(Some(1), Some(50), 2)),
+        Param::number_in_units("gap_x", tl!("Space across:"), 10.0, 0.5, 2, "unit", units.clone()).bounds(Some(0.0), Some(1_000.0)),
+        Param::number_in_units("gap_y", tl!("Space down:"), 10.0, 0.5, 2, "unit", units.clone()).bounds(Some(0.0), Some(1_000.0)),
+        Param::number_in_units("margin", tl!("Margin:"), 10.0, 0.5, 2, "unit", units).bounds(Some(0.0), Some(1_000.0)),
+        Param::new("center", tl!("Centre the copies on the sheet"), ParamKind::bool(true)),
+        Param::new("crop", tl!("Crop the sheet to the copies"), ParamKind::bool(false)),
+        Param::new("marks", tl!("Draw cut marks"), ParamKind::bool(false)),
+        PageRangeOptions::param("pages", tl!("Pages:"), count, current, PageRangeChoices::SelectedFromTo),
+    ];
+    ParamDialog::new(REPEAT, tl!("Step and Repeat"), params)
+        .caption_column(true)
+        .ok_enabled(valid)
+        .remember(SaveKey::new("pdfcraft.page_repeat"))
+        .values(Bind::bound(fields))
+}
+
+fn shuffle_dialog<'b>(fields: &'b mut DialogFields) -> ParamDialog<'b> {
+    let modes = options(&[("keep", tl!("Keep the page order")), ("odds_first", tl!("Odd pages first, then even pages"))]);
+    let params = vec![
+        Param::new("mode", tl!("Order:"), ParamKind::radio(modes, Some("keep".into()))),
+        Param::new("reverse_evens", tl!("Reverse the even pages among themselves"), ParamKind::bool(false)),
+        Param::new("upside_down", tl!("Turn the even pages upside down"), ParamKind::bool(false)),
+    ];
+    ParamDialog::new(SHUFFLE, tl!("Shuffle Even/Odd Pages"), params)
+        .caption_column(true)
+        .remember(SaveKey::new("pdfcraft.page_shuffle"))
+        .values(Bind::bound(fields))
+}
+
+fn join_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize) -> ParamDialog<'b> {
+    let max = i64::try_from(count.max(2)).unwrap_or(i64::MAX);
+    let first = i64::try_from(current + 1).unwrap_or(1).min(max);
+    let second = (first + 1).min(max);
+    let distinct = match (fields.int("first"), fields.int("second")) {
+        (Some(a), Some(b)) => a != b,
+        _ => false,
+    };
+    let params = vec![
+        Param::new("first", tl!("Left page:"), ParamKind::int(Some(1), Some(max), first)),
+        Param::new("second", tl!("Right page:"), ParamKind::int(Some(1), Some(max), second)),
+    ];
+    ParamDialog::new(JOIN, tl!("Join Two Pages"), params)
+        .caption_column(true)
+        .ok_enabled(distinct)
+        .remember(SaveKey::new("pdfcraft.page_join"))
+        .values(Bind::bound(fields))
+}
+
+/// The size change and shift the Trim and Shift dialog's rows ask for.
+fn trim_options(fields: &DialogFields) -> pdfcraft_organize::TrimShiftOptions {
+    let edge = match fields.text("edge") {
+        Some("right") => pdfcraft_organize::TrimEdge::Right,
+        Some("top") => pdfcraft_organize::TrimEdge::Top,
+        Some("bottom") => pdfcraft_organize::TrimEdge::Bottom,
+        _ => pdfcraft_organize::TrimEdge::Left,
+    };
+    let amount = fields.number("amount").unwrap_or(0.0);
+    let trim = match fields.text("change") {
+        Some("trim") => pdfcraft_organize::Trim::FromEdge(edge, amount),
+        Some("add") => pdfcraft_organize::Trim::Around(edge, amount),
+        Some("same") => pdfcraft_organize::Trim::SameSize(fields.number("width").unwrap_or(595.276), fields.number("height").unwrap_or(841.89)),
+        _ => pdfcraft_organize::Trim::None,
+    };
+    pdfcraft_organize::TrimShiftOptions { trim, shift: (fields.number("shift_x").unwrap_or(0.0), fields.number("shift_y").unwrap_or(0.0)) }
+}
+
+fn trim_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize) -> ParamDialog<'b> {
+    let units: Vec<NumberUnit> = Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect();
+    let unit_choices = Unit::ALL.iter().map(|u| (unit_id(*u).to_string(), Label::from(u.label().to_string()))).collect();
+    let changes = options(&[
+        ("none", tl!("Keep the page size")),
+        ("trim", tl!("Trim one edge")),
+        ("add", tl!("Add space at one edge")),
+        ("same", tl!("Make every page the same size")),
+    ]);
+    let edges = options(&[("left", tl!("Left")), ("right", tl!("Right")), ("top", tl!("Top")), ("bottom", tl!("Bottom"))]);
+    let shifting = fields.number("shift_x").unwrap_or(0.0) != 0.0 || fields.number("shift_y").unwrap_or(0.0) != 0.0;
+    let valid = PageRangeOptions::value(fields, "pages").is_some() && (fields.text("change").unwrap_or("none") != "none" || shifting);
+    let params = vec![
+        Param::new("change", tl!("Size:"), ParamKind::radio(changes, Some("none".into()))),
+        Param::new("edge", tl!("Edge:"), ParamKind::choice(edges, Some("left".into()))).enabled_when_in("change", ["trim", "add"]),
+        Param::number_in_units("amount", tl!("Amount:"), 10.0, 0.5, 2, "unit", units.clone())
+            .bounds(Some(0.0), Some(20_000.0))
+            .enabled_when_in("change", ["trim", "add"]),
+        Param::new("unit", tl!("Units:"), ParamKind::choice(unit_choices, Some(unit_id(Unit::Millimetres).to_string()))),
+        Param::number_in_units("width", tl!("Width:"), 595.276, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("change", ["same"]),
+        Param::number_in_units("height", tl!("Height:"), 841.89, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("change", ["same"]),
+        Param::number_in_units("shift_x", tl!("Shift right:"), 0.0, 0.5, 2, "unit", units.clone()).bounds(Some(-20_000.0), Some(20_000.0)),
+        Param::number_in_units("shift_y", tl!("Shift up:"), 0.0, 0.5, 2, "unit", units).bounds(Some(-20_000.0), Some(20_000.0)),
+        PageRangeOptions::param("pages", tl!("Pages:"), count, current, PageRangeChoices::SelectedFromTo),
+    ];
+    ParamDialog::new(TRIM, tl!("Trim and Shift"), params)
+        .caption_column(true)
+        .ok_enabled(valid)
+        .remember(SaveKey::new("pdfcraft.page_trim"))
+        .values(Bind::bound(fields))
+}
 /// The label styles Number pages offers.
+/// The sheet size the Tile dialog asks for, in points: a named size, or the width and height rows.
+fn tile_sheet(fields: &DialogFields) -> (f64, f64) {
+    let chosen = fields.text("sheet").unwrap_or("custom");
+    if let Some((_, w, h)) = RESIZE_PRESETS.iter().find(|(id, ..)| *id == chosen) {
+        return (*w, *h);
+    }
+    (fields.number("sheet_width").unwrap_or(595.276), fields.number("sheet_height").unwrap_or(841.89))
+}
+
+fn tile_options(fields: &DialogFields) -> pdfcraft_organize::TileOptions {
+    pdfcraft_organize::TileOptions { sheet: tile_sheet(fields), overlap: fields.number("overlap").unwrap_or(0.0) }
+}
+
+fn tile_dialog<'b>(fields: &'b mut DialogFields, count: usize, current: usize) -> ParamDialog<'b> {
+    let valid = PageRangeOptions::value(fields, "pages").is_some();
+    let units: Vec<NumberUnit> = Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect();
+    let unit_choices = Unit::ALL.iter().map(|u| (unit_id(*u).to_string(), Label::from(u.label().to_string()))).collect();
+    let sheets = options(&[
+        ("custom", tl!("Custom sheet")),
+        ("a4", tl!("A4 (21 × 29.7 cm)")),
+        ("a3", tl!("A3 (29.7 × 42 cm)")),
+        ("a5", tl!("A5 (14.8 × 21 cm)")),
+        ("letter", tl!("Letter (8.5 × 11 in)")),
+        ("legal", tl!("Legal (8.5 × 14 in)")),
+        ("tabloid", tl!("Tabloid (11 × 17 in)")),
+        ("press44", tl!("44.83 × 33 cm")),
+        ("press49", tl!("48.7 × 33 cm")),
+    ]);
+    let params = vec![
+        Param::new("sheet", tl!("Sheet:"), ParamKind::choice(sheets, Some("a4".into()))),
+        Param::new("unit", tl!("Units:"), ParamKind::choice(unit_choices, Some(unit_id(Unit::Millimetres).to_string()))),
+        Param::number_in_units("sheet_width", tl!("Width:"), 595.276, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("sheet", ["custom"]),
+        Param::number_in_units("sheet_height", tl!("Height:"), 841.89, 0.5, 2, "unit", units.clone())
+            .bounds(Some(1.0), Some(20_000.0))
+            .enabled_when_in("sheet", ["custom"]),
+        Param::number_in_units("overlap", tl!("Overlap between sheets:"), 0.0, 0.5, 2, "unit", units).bounds(Some(0.0), Some(1_000.0)),
+        PageRangeOptions::param("pages", tl!("Pages:"), count, current, PageRangeChoices::SelectedFromTo),
+    ];
+    ParamDialog::new(TILE, tl!("Tile Pages"), params)
+        .caption_column(true)
+        .ok_enabled(valid)
+        .remember(SaveKey::new("pdfcraft.page_tile"))
+        .values(Bind::bound(fields))
+}
+
 const STYLES: [(&str, LabelStyle, &str); 6] = [
     ("decimal", LabelStyle::Decimal, "1, 2, 3"),
     ("lower_roman", LabelStyle::LowerRoman, "i, ii, iii"),
@@ -386,6 +679,62 @@ impl PdfCraftApp {
         self.open_page_dialog(ctx, ROTATE, vec![("pages", range)], move |fields| rotate_dialog(fields, count, current));
     }
 
+    /// Show Adjust Page Sizes, on the selected pages when there are any, else on all.
+    pub fn open_resize(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let count = self.session.get(id).map_or(1, |d| d.info.pages.len());
+        let current = self.views[i].current();
+        let scope = if self.views[i].selected.items.is_empty() { PageScope::All } else { PageScope::Selection };
+        let range = PageRangeOptions::field_value(&PageRange { scope, ..PageRange::default() });
+        let unit = FieldValue::from(unit_id(self.units).to_string());
+        self.open_page_dialog(ctx, RESIZE, vec![("pages", range), ("unit", unit)], move |fields| resize_dialog(fields, count, current));
+    }
+
+    /// Show Step and Repeat, on the selected pages when there are any, else on all.
+    pub fn open_repeat(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let count = self.session.get(id).map_or(1, |d| d.info.pages.len());
+        let current = self.views[i].current();
+        let scope = if self.views[i].selected.items.is_empty() { PageScope::All } else { PageScope::Selection };
+        let range = PageRangeOptions::field_value(&PageRange { scope, ..PageRange::default() });
+        let unit = FieldValue::from(unit_id(self.units).to_string());
+        self.open_page_dialog(ctx, REPEAT, vec![("pages", range), ("unit", unit)], move |fields| repeat_dialog(fields, count, current));
+    }
+
+    /// Show Tile, on the selected pages when there are any, else on all.
+    pub fn open_tile(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let count = self.session.get(id).map_or(1, |d| d.info.pages.len());
+        let current = self.views[i].current();
+        let scope = if self.views[i].selected.items.is_empty() { PageScope::All } else { PageScope::Selection };
+        let range = PageRangeOptions::field_value(&PageRange { scope, ..PageRange::default() });
+        let unit = FieldValue::from(unit_id(self.units).to_string());
+        self.open_page_dialog(ctx, TILE, vec![("pages", range), ("unit", unit)], move |fields| tile_dialog(fields, count, current));
+    }
+
+    /// Show Shuffle Even/Odd Pages for the active document.
+    pub fn open_shuffle(&mut self, ctx: &egui::Context) {
+        self.open_page_dialog(ctx, SHUFFLE, Vec::new(), shuffle_dialog);
+    }
+
+    /// Show Join Two Pages for the current page and the next.
+    pub fn open_join(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let count = self.session.get(id).map_or(1, |d| d.info.pages.len());
+        let current = self.views[i].current();
+        self.open_page_dialog(ctx, JOIN, Vec::new(), move |fields| join_dialog(fields, count, current));
+    }
+
+    /// Show Trim and Shift, on the selected pages when there are any, else on all.
+    pub fn open_trim(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let count = self.session.get(id).map_or(1, |d| d.info.pages.len());
+        let current = self.views[i].current();
+        let scope = if self.views[i].selected.items.is_empty() { PageScope::All } else { PageScope::Selection };
+        let range = PageRangeOptions::field_value(&PageRange { scope, ..PageRange::default() });
+        let unit = FieldValue::from(unit_id(self.units).to_string());
+        self.open_page_dialog(ctx, TRIM, vec![("pages", range), ("unit", unit)], move |fields| trim_dialog(fields, count, current));
+    }
     /// Show Number pages over the selected pages (or the current one).
     pub fn open_number_pages(&mut self, ctx: &egui::Context) {
         let Some((i, id)) = self.active_ids() else { return };
@@ -458,6 +807,87 @@ impl PdfCraftApp {
             let base = range.pages(count, self.views[i].current(), &self.views[i].target_pages());
 
             self.rotate_pages(ctx, degrees_of(&result.fields), base, parity_of(range.subset), orientation_of(&result.fields));
+        }
+        if let Some(result) = self.answered(ctx, RESIZE)
+            && let Some(range) = PageRangeOptions::value(&result.fields, "pages")
+            && let Some((i, id)) = self.active_ids()
+        {
+            let count = self.session.get(id).map_or(0, |d| d.info.pages.len());
+            let pages = range.pages(count, self.views[i].current(), &self.views[i].target_pages());
+            let (width, height) = resize_target(&result.fields);
+            let options = ResizeOptions {
+                width,
+                height,
+                mode: resize_mode_of(&result.fields),
+                rotation: resize_rotation_of(&result.fields),
+                enlarge: result.fields.bool("enlarge").unwrap_or(true),
+                shrink: result.fields.bool("shrink").unwrap_or(true),
+                verify: result.fields.bool("verify").unwrap_or(false),
+                percent: (result.fields.text("size") == Some("percent")).then(|| result.fields.number("percentage").unwrap_or(100.0)),
+            };
+            self.apply_edit(ctx, Edit::ResizePages { pages, options });
+        }
+        if let Some(result) = self.answered(ctx, REPEAT)
+            && let Some(range) = PageRangeOptions::value(&result.fields, "pages")
+            && let Some((i, id)) = self.active_ids()
+        {
+            let count = self.session.get(id).map_or(0, |d| d.info.pages.len());
+            let pages = range.pages(count, self.views[i].current(), &self.views[i].target_pages());
+            let (width, height) = repeat_sheet(&result.fields);
+            let options = pdfcraft_organize::RepeatOptions {
+                sheet: (width, height),
+                columns: usize::try_from(result.fields.int("columns").unwrap_or(2).max(1)).unwrap_or(1),
+                rows: usize::try_from(result.fields.int("rows").unwrap_or(2).max(1)).unwrap_or(1),
+                gap: (result.fields.number("gap_x").unwrap_or(10.0), result.fields.number("gap_y").unwrap_or(10.0)),
+                margin: result.fields.number("margin").unwrap_or(10.0),
+                center: result.fields.bool("center").unwrap_or(true),
+                crop: result.fields.bool("crop").unwrap_or(false),
+                marks: result.fields.bool("marks").unwrap_or(false),
+            };
+            self.apply_edit(ctx, Edit::RepeatPages { pages, options });
+        }
+        if let Some(result) = self.answered(ctx, SHUFFLE) {
+            let options = pdfcraft_organize::ShuffleOptions {
+                mode: match result.fields.text("mode").unwrap_or("keep") {
+                    "odds_first" => pdfcraft_organize::ShuffleMode::OddsFirst,
+                    _ => pdfcraft_organize::ShuffleMode::Keep,
+                },
+                reverse_evens: result.fields.bool("reverse_evens").unwrap_or(false),
+                upside_down: result.fields.bool("upside_down").unwrap_or(false),
+            };
+            if options != pdfcraft_organize::ShuffleOptions::default() {
+                self.apply_edit(ctx, Edit::ShufflePages { options });
+            }
+        }
+        if let Some(result) = self.answered(ctx, JOIN)
+            && let (Some(first), Some(second)) = (result.fields.int("first"), result.fields.int("second"))
+            && first != second
+            && first >= 1
+            && second >= 1
+        {
+            self.apply_edit(ctx, Edit::JoinPages { first: first as usize - 1, second: second as usize - 1 });
+        }
+
+        if let Some(result) = self.answered(ctx, TRIM)
+            && let Some(range) = PageRangeOptions::value(&result.fields, "pages")
+            && let Some((i, id)) = self.active_ids()
+        {
+            let count = self.session.get(id).map_or(0, |d| d.info.pages.len());
+            let pages = range.pages(count, self.views[i].current(), &self.views[i].target_pages());
+            let options = trim_options(&result.fields);
+            if options.trim != pdfcraft_organize::Trim::None || options.shift != (0.0, 0.0) {
+                self.apply_edit(ctx, Edit::TrimShiftPages { pages, options });
+            }
+        }
+        if let Some(result) = self.answered(ctx, TILE)
+            && let Some(range) = PageRangeOptions::value(&result.fields, "pages")
+            && let Some((i, id)) = self.active_ids()
+        {
+            let count = self.session.get(id).map_or(0, |d| d.info.pages.len());
+            let pages = range.pages(count, self.views[i].current(), &self.views[i].target_pages());
+            if !pages.is_empty() {
+                self.apply_edit(ctx, Edit::TilePages { pages, options: tile_options(&result.fields) });
+            }
         }
         if let Some(result) = self.answered(ctx, NUMBER) {
             let (from, to) = span(&result.fields);

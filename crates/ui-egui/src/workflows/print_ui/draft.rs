@@ -61,6 +61,13 @@ pub struct PrintDraft {
     pub order: PageOrder,
     pub border: bool,
     pub auto_rotate: bool,
+    /// N-up: space kept clear at every sheet edge and between cells, in points.
+    pub margin: f64,
+    pub gutter: f64,
+    /// N-up: where a page sits in its cell when the cell is bigger than the page.
+    pub align: print::CellAlign,
+    /// N-up: draw trim marks just outside each placed page.
+    pub crop_marks: bool,
     pub booklet_subset: BookletSubset,
     pub binding: Binding,
     /// Booklet creep compensation, points per sheet.
@@ -141,6 +148,10 @@ impl Default for PrintDraft {
             order: PageOrder::Horizontal,
             border: false,
             auto_rotate: true,
+            margin: 18.0,
+            gutter: 6.0,
+            align: print::CellAlign::Center,
+            crop_marks: false,
             booklet_subset: BookletSubset::BothSides,
             binding: Binding::Left,
             creep: 0.0,
@@ -467,6 +478,7 @@ impl PrintDraft {
                 raster,
                 crops: Vec::new(),
                 area: Some(area),
+                sheet: print::SheetStyle::default(),
             });
         }
         if self.cut_and_stack() && matches!(self.chosen_duplex(), Some(spool::Duplex::LongEdge | spool::Duplex::ShortEdge)) {
@@ -514,6 +526,12 @@ impl PrintDraft {
             raster: self.raster(),
             crops: self.crops.clone(),
             area: None,
+            sheet: print::SheetStyle {
+                margins: print::Margins::all(self.margin),
+                gutter: (self.gutter, self.gutter),
+                align: self.align,
+                crop_marks: self.crop_marks,
+            },
         })
     }
 
