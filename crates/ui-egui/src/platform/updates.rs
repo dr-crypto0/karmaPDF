@@ -12,7 +12,7 @@ use craft::update::updater::{Action, Status};
 
 use crate::PdfCraftApp;
 
-/// Where every PdfCraft release is listed.
+/// Where every KarmaPDF release is listed.
 pub const RELEASES_PAGE: &str = "https://github.com/dr-crypto0/karmaPDF/releases";
 
 impl PdfCraftApp {

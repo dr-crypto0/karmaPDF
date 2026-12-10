@@ -9,7 +9,7 @@
 // The settings object in `persist` is one `json!` literal past the default limit of 128.
 #![recursion_limit = "256"]
 
-/// PdfCraft as craft-update knows it, with its 128 px icon and accent colour: the update
+/// KarmaPDF as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
@@ -25,7 +25,7 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     bundle_id_override: Some("io.github.drcrypto0.karmapdf"),
 };
 
-/// PdfCraft as the framework's services know it (the host, About, recovery).
+/// KarmaPDF as the framework's services know it (the host, About, recovery).
 pub const APP_INFO: craft::host::AppInfo = craft::host::AppInfo { id: "karmapdf", name: "KarmaPDF", version: env!("CARGO_PKG_VERSION") };
 
 /// Translate an English UI string into the current language (see [`i18n`]).
