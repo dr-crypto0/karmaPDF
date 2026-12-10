@@ -1,23 +1,13 @@
 <p align="center">
-  <a href="https://getartcraft.com/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/artcraft-logo-white.svg">
-      <img alt="ArtCraft" src="docs/brand/artcraft-logo.svg" width="200">
-    </picture>
-  </a>
+  <img src="docs/brand/karmapdf-mark.svg" width="128" height="128" alt="KarmaPDF mark: a page with a navy K">
 </p>
 
+<h1 align="center">KarmaPDF</h1>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.pdfcraft.png" width="128" height="128" alt="PdfCraft icon: an engraved lion on a red tile">
-</p>
-
-<h1 align="center">PdfCraft</h1>
-
-<p align="center">
-  <b>The PDF workbench; an open-source, modern PDF reader and editor, built in pure Rust.</b><br>
-  Read, organize, combine, split and secure PDFs in a fast, native app, written in Rust from the ground up.<br>
-  macOS · Windows · Linux · FreeBSD · the web
+  <b>A PDF workbench for the print shop, prepared for INK&CO.</b><br>
+  Adjust page sizes, step and repeat, shuffle, join, trim and shift, tile and impose — in a fast native app.<br>
+  Built on PdfCraft (Apache-2.0) and modified for this shop.
 </p>
 
 <p align="center">

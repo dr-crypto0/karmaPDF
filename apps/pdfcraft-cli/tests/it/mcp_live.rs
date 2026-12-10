@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_pdfcraft-cli");
+const BIN: &str = env!("CARGO_BIN_EXE_karmapdf-cli");
 
 fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pdfcraft-cli-live-{tag}-{}", std::process::id()));

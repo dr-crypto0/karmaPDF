@@ -413,7 +413,7 @@ mod tests {
 
     /// An app on `files` and `jobs` with `notes.pdf` open, in a harness.
     fn reducing(files: Arc<dyn Files>, jobs: Arc<ManualJobs>, source: Vec<u8>) -> Harness<'static, PdfCraftApp> {
-        let host = Arc::new(Host::builder(AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" }).files(files).jobs(jobs).build());
+        let host = Arc::new(Host::builder(AppInfo { id: "karmapdf", name: "KarmaPDF", version: "0" }).files(files).jobs(jobs).build());
         let mut h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(move |cc| {
             crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
             {

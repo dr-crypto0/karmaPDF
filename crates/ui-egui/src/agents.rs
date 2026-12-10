@@ -6,7 +6,7 @@
 //! PdfCraft supplies its agent settings (`agents.json`, [`crate::agent_settings`]), answers the
 //! requests with its own control methods ([`crate::control`]) and holds every file they open or
 //! save to the agent folders ([`crate::agent_scope`]): those set in Preferences › AI Integrations,
-//! or `Documents/ArtCraft/Agents/PdfCraft` for an empty one. Without a folder of a kind, that kind
+//! or `Documents/INK&CO/Agents/KarmaPDF` for an empty one. Without a folder of a kind, that kind
 //! of access is refused.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub use crate::agent_settings::{SETTINGS_FILE, read_settings};
 /// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "pdfcraft";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
-pub const APP_NAME: &str = "PdfCraft";
+pub const APP_NAME: &str = "KarmaPDF";
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
 /// The page's title in Preferences, as the other Craft apps name it.
@@ -221,7 +221,7 @@ pub(crate) fn bound_request(app: &PdfCraftApp, params: &Value) -> Result<(String
     let held = app.agent_folders.as_ref().is_some_and(|now| same(&read, &now.read) && same(&write, &now.write));
     if !held {
         return Err(
-            "the agent folders in PdfCraft's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into()
+            "the agent folders in KarmaPDF's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into()
         );
     }
     Ok((method.to_owned(), params.get("params").cloned().unwrap_or_else(|| json!({}))))

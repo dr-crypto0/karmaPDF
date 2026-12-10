@@ -1,3 +1,14 @@
+KarmaPDF
+Copyright (c) 2026 INK&CO.
+This is a modified build of PdfCraft (https://github.com/storytold/pdfcraft), distributed under
+the MIT License or the Apache License, Version 2.0, at your option (LICENSE-MIT, LICENSE-APACHE).
+
+Changes from the upstream PdfCraft source (Apache License 2.0, section 4(b)): the product is
+renamed and rebranded as KarmaPDF for INK&CO; the interface strings, icon and About screen were
+changed; link surfaces that pointed at the ArtCraft community were removed; and the Quite
+Imposing style page tools (adjust page sizes, step and repeat, shuffle, join, trim and shift,
+tile, manual imposition) were added. No upstream source file is otherwise altered in substance.
+
 PdfCraft
 Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option

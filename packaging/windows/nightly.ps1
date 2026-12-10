@@ -15,11 +15,11 @@ function Get-NightlyArchiveSpec([string] $Version, [string] $Arch) {
   if ($Arch -ne 'x64') { throw 'nightly-v1 supports only Windows x86_64' }
   if (-not $Version -or $Version -cnotmatch '^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+\.\d+\.g[0-9a-f]{12}\z') { throw 'invalid nightly artifact version' }
   return @{
-    Archive = "pdfcraft-$Version-windows-x86_64-nightly.zip"
-    UnsignedArchive = "pdfcraft-$Version-windows-x86_64-nightly.unsigned.zip"
-    Executables = @('pdfcraft.exe')
+    Archive = "karmapdf-$Version-windows-x86_64-nightly.zip"
+    UnsignedArchive = "karmapdf-$Version-windows-x86_64-nightly.unsigned.zip"
+    Executables = @('karmapdf.exe')
     Channel = 'nightly-v1'
-    AppId = 'ai.storyteller.pdfcraft.nightly-v1'
+    AppId = 'ai.storyteller.karmapdf.nightly-v1'
   }
 }
 
@@ -45,7 +45,7 @@ function Get-NightlySourceState([string] $RepositoryRoot) {
 }
 
 function Assert-NightlyFlavor([string] $ProductName, [string] $VersionOutput, [string] $ExpectedVersion) {
-  if ($ProductName -ne 'PdfCraft Nightly' -or $VersionOutput -cne "PdfCraft $ExpectedVersion (nightly-v1)") {
+  if ($ProductName -ne 'KarmaPDF Nightly' -or $VersionOutput -cne "KarmaPDF $ExpectedVersion (nightly-v1)") {
     throw 'the executable is not the compiled nightly-v1 flavor'
   }
 }
@@ -84,7 +84,7 @@ try {
   $env:PDFCRAFT_REQUIRE_WINRES = '1'
   $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
   # Into the directory the archive steps read (`$TargetDir`), not Cargo's default.
-  cargo build --release --locked -p pdfcraft --target $Target --target-dir $TargetDir
+  cargo build --release --locked -p karmapdf --target $Target --target-dir $TargetDir
   if ($LASTEXITCODE -ne 0) { throw "nightly cargo build failed: $LASTEXITCODE" }
 } finally {
   $env:PDFCRAFT_BUILD_CHANNEL = $oldChannel
@@ -92,7 +92,7 @@ try {
 $Source = Get-NightlySourceState $Root
 try { Assert-NightlySource $Version $env:PDFCRAFT_BUILD_SHA $env:PDFCRAFT_BUILD_DATE $Source.Head $Source.Status }
 catch { throw "source changed during the build: $_" }
-$Exe = Join-Path $TargetDir "$Target\release\pdfcraft.exe"
+$Exe = Join-Path $TargetDir "$Target\release\karmapdf.exe"
 $pe = [System.IO.File]::ReadAllBytes($Exe)
 if ($pe.Length -lt 64) { throw 'truncated nightly PE executable' }
 $offset = [BitConverter]::ToInt32($pe, 0x3C)
@@ -104,14 +104,14 @@ $VersionInfo = (Get-Item -LiteralPath $Exe).VersionInfo
 $ProductName = $VersionInfo.ProductName
 if ($VersionInfo.ProductVersion -cne $Version) { throw 'nightly PE ProductVersion differs from the feed identity' }
 # Check the embedded build flavor before invoking even the side-effect-free version query.
-if ($ProductName -ne 'PdfCraft Nightly') { throw 'nightly executable is missing the embedded build flavor' }
+if ($ProductName -ne 'KarmaPDF Nightly') { throw 'nightly executable is missing the embedded build flavor' }
 $VersionOutput = (& $Exe --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'nightly --version query failed' }
 Assert-NightlyFlavor $ProductName $VersionOutput $Version
 $Stage = Join-Path $TargetDir 'windows-package\nightly-v1-x86_64'
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item -LiteralPath $Exe -Destination (Join-Path $Stage 'pdfcraft.exe')
+Copy-Item -LiteralPath $Exe -Destination (Join-Path $Stage 'karmapdf.exe')
 # Signing happens only in the separate trusted step, using sign.ps1 -Required.
 # The intermediate's filename cannot satisfy the feed-ready archive contract.
 Copy-NightlyNotices $Root $env:CRAFT_FONTS_DIR $Stage
@@ -125,7 +125,7 @@ Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $Zip
 $Archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
 try {
   $Names = @($Archive.Entries | ForEach-Object { $_.FullName })
-  if ('pdfcraft.exe' -notin $Names -or 'pdfcraft-cli.exe' -in $Names -or 'portable.txt' -in $Names) {
+  if ('karmapdf.exe' -notin $Names -or 'karmapdf-cli.exe' -in $Names -or 'portable.txt' -in $Names) {
     throw 'nightly ZIP payload violates the GUI-only profile contract'
   }
 } finally { $Archive.Dispose() }

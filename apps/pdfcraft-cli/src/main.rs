@@ -40,7 +40,7 @@ macro_rules! mcp_usage {
 pdfcraft-cli mcp    [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]
                     [--headless] [--when-closed launch|headless|error]
                                                            MCP server on stdin/stdout (opt-in)
-                                                           while AI agents may use PdfCraft (ArtCraft Launcher › Settings ›
+                                                           while AI agents may use KarmaPDF (the launcher › Settings ›
                                                            AI agents), the ui_* tools drive the open window, found without a
                                                            port or token; --headless never looks for it; --when-closed
                                                            overrides what a closed app does (Preferences › AI Integrations)
@@ -203,8 +203,7 @@ fn stdout_line(line: std::fmt::Arguments<'_>) -> Result<(), CliError> {
 }
 
 fn version() -> Result<(), CliError> {
-    stdout_line(format_args!("pdfcraft-cli {}", pdfcraft_engine::build_info::version()))?;
-    stdout_line(format_args!("Discord: {}  (help and feedback)", pdfcraft_engine::links::DISCORD))?;
+    stdout_line(format_args!("karmapdf-cli {}", pdfcraft_engine::build_info::version()))?;
     stdout_line(format_args!("Web:     {}", pdfcraft_engine::links::APP_PAGE))?;
     stdout_line(format_args!("Source:  {}", pdfcraft_engine::links::GITHUB))?;
     Ok(())

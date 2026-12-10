@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 const MISSING_FEATURE: &str = "0x400";
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pdfcraft-cli")).args(args).env("OPENSSL_ia32cap", MISSING_FEATURE).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_karmapdf-cli")).args(args).env("OPENSSL_ia32cap", MISSING_FEATURE).output().unwrap()
 }
 
 #[test]

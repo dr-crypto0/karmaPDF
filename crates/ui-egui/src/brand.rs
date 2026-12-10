@@ -9,5 +9,5 @@ const MARK: &[u8] = include_bytes!("../../../docs/brand/artcraft-mark.svg");
 
 /// The square ArtCraft mark at `size`.
 pub(crate) fn mark(ui: &mut egui::Ui, size: PictureSize) {
-    let _ = Picture::svg("ArtCraft".to_string(), MARK).extent(size).show(ui);
+    let _ = Picture::svg("KarmaPDF".to_string(), MARK).extent(size).show(ui);
 }
