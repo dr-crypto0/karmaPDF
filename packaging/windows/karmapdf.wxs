@@ -3,8 +3,8 @@
   <?ifndef HasCraftFontLicences ?>
   <?define HasCraftFontLicences=0 ?>
   <?endif?>
-  <Package Name="KarmaPDF" Manufacturer="INK&CO" Version="$(var.Version)" UpgradeCode="EA00C367-7270-4C50-9D8B-A7A5C88AD27F" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="KarmaPDF PDF workbench" Manufacturer="INK&CO" />
+  <Package Name="KarmaPDF" Manufacturer="INK&amp;CO" Version="$(var.Version)" UpgradeCode="EA00C367-7270-4C50-9D8B-A7A5C88AD27F" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="KarmaPDF PDF workbench" Manufacturer="INK&amp;CO" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- HKLM registrations must never point into a per-user installation (#305). Allow removal
          of an existing installation even if an older MSI let it install per-user. -->
@@ -17,9 +17,9 @@
          Add/Remove Programs show a blank icon (#57). -->
     <Icon Id="KarmapdfIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="KarmapdfIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/karmapdf" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/karmapdf" />
-    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/dr-crypto0/karmaPDF" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/dr-crypto0/karmaPDF" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/dr-crypto0/karmaPDF/issues" />
     <!-- Desktop shortcut (#143): on by default for a first install, a checkbox in the full-UI
          welcome dialog, and INSTALLDESKTOPSHORTCUT=0 on the msiexec command line for unattended
          installs. Secure, so the choice made in the (unelevated) UI reaches the elevated install.
@@ -66,7 +66,7 @@
     <UIRef Id="KarmapdfInstallerUI" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="CraftSuiteFolder" Name="ArtCraft">
+      <Directory Id="CraftSuiteFolder" Name="INK&amp;CO">
         <Directory Id="INSTALLFOLDER" Name="KarmaPDF">
         <Directory Id="ModelsFolder" Name="models" />
       </Directory>

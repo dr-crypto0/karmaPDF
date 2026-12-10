@@ -84,7 +84,7 @@ try {
   $env:PDFCRAFT_REQUIRE_WINRES = '1'
   $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
   # Into the directory the archive steps read (`$TargetDir`), not Cargo's default.
-  cargo build --release --locked -p karmapdf --target $Target --target-dir $TargetDir
+  cargo build --release --locked -p pdfcraft --target $Target --target-dir $TargetDir
   if ($LASTEXITCODE -ne 0) { throw "nightly cargo build failed: $LASTEXITCODE" }
 } finally {
   $env:PDFCRAFT_BUILD_CHANNEL = $oldChannel

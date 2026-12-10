@@ -21,7 +21,7 @@ use craft::ui::style::{DataColor, SurfaceKind};
 use craft::ui::tile_grid::{CaptionPlace, GridZoom, Tile, TileGrid, TilePartEvent};
 use pdfcraft_engine::catalog::{self, ToolGroup};
 
-use crate::{PdfCraftApp, brand, panels::human_size};
+use crate::{PdfCraftApp, panels::human_size};
 
 pub mod folders_ui;
 
